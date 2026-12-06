@@ -184,7 +184,15 @@ async function loadSingleLocale(lang: string): Promise<void> {
 	return promise;
 }
 
+// Complete shipped locales have 100% key parity (verified by i18n-parity & locale-modules tests),
+// so booting in `zh` or `en` only needs that single locale rather than eagerly fetching both.
+const COMPLETE_LOCALES = new Set(['zh', 'en']);
+
 async function loadLocale(lang: string): Promise<void> {
+	if (COMPLETE_LOCALES.has(lang)) {
+		await loadSingleLocale(lang);
+		return;
+	}
 	const chain = resolveFallbackChain(lang);
 	await Promise.all(chain.map((code) => loadSingleLocale(code)));
 }
@@ -231,14 +239,24 @@ export const t: Readable<(key: string, options?: { values?: Record<string, unkno
 		const chain = resolveFallbackChain($locale);
 		return (key: string, options?: { values?: Record<string, unknown> }) => {
 			let raw: unknown;
+			let missingFallback: string | null = null;
 			for (const code of chain) {
 				const dict = Object.hasOwn($dicts, code) ? $dicts[code] : undefined;
-				if (!dict) continue;
+				if (!dict) {
+					if (missingFallback === null && code !== $locale && loaders.has(code)) {
+						missingFallback = code;
+					}
+					continue;
+				}
 				const value = getValue(dict, key);
 				if (value !== undefined) {
 					raw = value;
 					break;
 				}
+			}
+			// If the active locale is loaded but lacked a key, lazily load the fallback locale.
+			if (raw === undefined && Object.hasOwn($dicts, $locale) && missingFallback !== null) {
+				void loadSingleLocale(missingFallback);
 			}
 			return interpolate(String(raw ?? key), options?.values);
 		};

@@ -93,11 +93,19 @@
 				blocked = null;
 			}
 		}
+		let lastSoundLoadAt = 0;
+		const SOUND_FOCUS_COOLDOWN_MS = 5 * 60_000;
 		async function loadSound() {
+			lastSoundLoadAt = Date.now();
 			const version = ++soundVersion;
 			const r = await authApi.getPreferences();
 			if (live() && soundVersion === version && r.code === 0 && r.data)
 				setSound(r.data.notification_prefs.plugin_sound ?? defaultSound);
+		}
+		function onWindowFocus() {
+			if (Date.now() - lastSoundLoadAt >= SOUND_FOCUS_COOLDOWN_MS) {
+				void loadSound();
+			}
 		}
 		const soundChannel = new BroadcastChannel('sv-plugin-sound:' + user);
 		soundChannel.onmessage = ({ data }) => {
@@ -114,7 +122,7 @@
 		};
 		const PLUGIN_EVENTS_IDLE_DELAY_MS = 800;
 		let startTimer: ReturnType<typeof setTimeout> | undefined;
-		window.addEventListener('focus', loadSound);
+		window.addEventListener('focus', onWindowFocus);
 		const tabs = coordinate({
 			user,
 			ws,
@@ -203,7 +211,7 @@
 					clearInterval(sweep);
 					clearInterval(safety);
 					soundChannel.close();
-					window.removeEventListener('focus', loadSound);
+					window.removeEventListener('focus', onWindowFocus);
 					auth.removeEventListener('abort', end);
 					done();
 				},

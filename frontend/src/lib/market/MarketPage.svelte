@@ -101,6 +101,8 @@
 
 	let searchToken = 0;
 	let probeToken = 0;
+	let probeInFlight: { includeAll: boolean; promise: Promise<void> } | null = null;
+	let probeLoadedAll = false;
 
 	async function search() {
 		const token = ++searchToken;
@@ -152,22 +154,32 @@
 		void goto(`${url.pathname}${url.search}${url.hash}`, { replaceState: true });
 	}
 
-	async function probeInstalled(includeAllPackages = true) {
-		const token = ++probeToken;
-		const [list, allPkgs] = await Promise.all([
-			marketApi.list(workspaceId),
-			includeAllPackages
-				? marketApi.listPackages(workspaceId, { per_page: 200 })
-				: Promise.resolve(null)
-		]);
-		if (token !== probeToken) return;
-		admin = list.code === 0;
-		const activeItems = (list.data?.items ?? []).filter((i) => i.status !== 'revoked');
-		installations = activeItems;
-		installedKeys = new Set(activeItems.map((i) => i.package_key));
-		if (allPkgs && allPkgs.code === 0 && allPkgs.data) {
-			allPackages = allPkgs.data.items;
+	function probeInstalled(includeAllPackages = true, force = false): Promise<void> {
+		if (!force && probeInFlight && (!includeAllPackages || probeInFlight.includeAll)) {
+			return probeInFlight.promise;
 		}
+		const token = ++probeToken;
+		const promise = (async () => {
+			const [list, allPkgs] = await Promise.all([
+				marketApi.list(workspaceId),
+				includeAllPackages
+					? marketApi.listPackages(workspaceId, { per_page: 200 })
+					: Promise.resolve(null)
+			]);
+			if (token !== probeToken) return;
+			admin = list.code === 0;
+			const activeItems = (list.data?.items ?? []).filter((i) => i.status !== 'revoked');
+			installations = activeItems;
+			installedKeys = new Set(activeItems.map((i) => i.package_key));
+			if (allPkgs && allPkgs.code === 0 && allPkgs.data) {
+				allPackages = allPkgs.data.items;
+				probeLoadedAll = true;
+			}
+		})().finally(() => {
+			if (probeInFlight?.promise === promise) probeInFlight = null;
+		});
+		probeInFlight = { includeAll: includeAllPackages, promise };
+		return promise;
 	}
 
 	function upgradeVersionFor(packageKey: string): string | null {
@@ -224,7 +236,7 @@
 			() => {
 				untrack(() => {
 					void search();
-					if (allPackages.length === 0) void probeInstalled(true);
+					if (!probeLoadedAll && allPackages.length === 0) void probeInstalled(true);
 				});
 			},
 			text === '' ? 0 : 300
@@ -260,12 +272,12 @@
 	function refreshAll() {
 		refreshKey += 1;
 		if (tab === 'discover') void search();
-		void probeInstalled(tab === 'discover');
+		void probeInstalled(tab === 'discover', true);
 	}
 
 	/** Called when InstallationsPage mutates state itself: sync MarketPage state without bouncing refreshKey. */
 	function refreshFromInstallations() {
-		void probeInstalled(false);
+		void probeInstalled(false, true);
 	}
 
 	function kindName(value: string): string {

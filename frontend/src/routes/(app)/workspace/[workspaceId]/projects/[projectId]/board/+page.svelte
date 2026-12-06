@@ -48,12 +48,27 @@
 	let updatingIssueId = $state<string | null>(null);
 	let boardLoadGen = 0;
 
+	let keywordInput = $state('');
 	let keyword = $state('');
+	let keywordTimer: ReturnType<typeof setTimeout> | undefined;
 	let priorityFilter = $state<'all' | IssuePriority>('all');
 	let assigneeFilter = $state('all');
 	let sprintFilter = $state('all');
 	let labelFilter = $state('all');
 	const urlSprintId = $derived(page.url.searchParams.get('sprintId') ?? '');
+
+	$effect(() => {
+		const raw = keywordInput;
+		clearTimeout(keywordTimer);
+		if (raw === '') {
+			keyword = '';
+			return;
+		}
+		keywordTimer = setTimeout(() => {
+			keyword = raw;
+		}, 150);
+		return () => clearTimeout(keywordTimer);
+	});
 
 	$effect(() => {
 		if (urlSprintId) {
@@ -81,6 +96,8 @@
 			sprints = [];
 			workspaceLabels = [];
 			workflowStates = [];
+			clearTimeout(keywordTimer);
+			keywordInput = '';
 			keyword = '';
 			priorityFilter = 'all';
 			assigneeFilter = 'all';
@@ -91,7 +108,8 @@
 			loading = true;
 			void Promise.all([
 				loadWorkflow(projId, gen),
-				loadIssues(wsId, projId, gen),
+				loadIssues(projId, gen),
+				loadMembers(wsId, gen),
 				loadSprints(projId, gen),
 				loadLabels(wsId, gen)
 			]);
@@ -141,7 +159,7 @@
 		}
 	}
 
-	async function loadIssues(wsId: string, projId: string, gen: number) {
+	async function loadIssues(projId: string, gen: number) {
 		loading = true;
 		const response = await issuesApi.list(projId, { page: 1, per_page: BOARD_LIMIT });
 		if (gen !== boardLoadGen) return;
@@ -154,24 +172,26 @@
 		}
 
 		loading = false;
+	}
 
-		membersApi
-			.list(wsId)
-			.then((res) => {
-				if (gen !== boardLoadGen) return;
-				if (res.code === 0 && res.data) {
-					const nameMap: Record<string, string> = {};
-					const entityMap: Record<string, string> = {};
-					for (const m of (res.data.items ?? []) as Array<WorkspaceMember & { id: string }>) {
-						const memberId = m.user_id || m.id;
-						nameMap[memberId] = directoryName(m, get(t));
-						entityMap[memberId] = m.entity_type || 'human';
-					}
-					memberNameMap = nameMap;
-					memberEntityTypeMap = entityMap;
+	async function loadMembers(wsId: string, gen: number) {
+		try {
+			const res = await membersApi.list(wsId);
+			if (gen !== boardLoadGen) return;
+			if (res.code === 0 && res.data) {
+				const nameMap: Record<string, string> = {};
+				const entityMap: Record<string, string> = {};
+				for (const m of (res.data.items ?? []) as Array<WorkspaceMember & { id: string }>) {
+					const memberId = m.user_id || m.id;
+					nameMap[memberId] = directoryName(m, get(t));
+					entityMap[memberId] = m.entity_type || 'human';
 				}
-			})
-			.catch(() => {});
+				memberNameMap = nameMap;
+				memberEntityTypeMap = entityMap;
+			}
+		} catch {
+			// Member names are non-blocking enrichment; cards still render cleanly without them.
+		}
 	}
 
 	async function loadSprints(projId: string, gen: number) {
@@ -218,7 +238,7 @@
 	});
 
 	const hasActiveFilters = $derived(
-		keyword.trim().length > 0 ||
+		keywordInput.trim().length > 0 ||
 			priorityFilter !== 'all' ||
 			assigneeFilter !== 'all' ||
 			sprintFilter !== 'all' ||
@@ -226,6 +246,8 @@
 	);
 
 	function clearFilters() {
+		clearTimeout(keywordTimer);
+		keywordInput = '';
 		keyword = '';
 		priorityFilter = 'all';
 		assigneeFilter = 'all';
@@ -267,8 +289,16 @@
 		return map;
 	});
 
+	const issuesByStatus = $derived.by(() => {
+		const grouped: Record<string, Issue[]> = {};
+		for (const issue of filteredIssues) {
+			(grouped[issue.status] ??= []).push(issue);
+		}
+		return grouped;
+	});
+
 	function getIssuesByStatus(status: IssueStatus): Issue[] {
-		return filteredIssues.filter((issue) => issue.status === status);
+		return issuesByStatus[status] ?? [];
 	}
 
 	function getIssueCode(issue: Issue): string {
@@ -444,7 +474,7 @@
 				type="search"
 				aria-label={$t('common.search')}
 				placeholder={$t('issue.searchPlaceholder')}
-				bind:value={keyword}
+				bind:value={keywordInput}
 				class="min-w-[13rem] flex-1 rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 			/>
 

@@ -1,5 +1,17 @@
 import { apiClient, authSessionChanged, type ApiResult } from './client';
+import { createSingleApiCache } from './cache';
 import { transportFailure } from './transport';
+
+const AUTH_ME_TTL_MS = 30_000;
+const AUTH_PREFS_TTL_MS = 60_000;
+
+const meCache = createSingleApiCache<{ user: User }>(AUTH_ME_TTL_MS);
+const preferencesCache = createSingleApiCache<PreferencesAnswer>(AUTH_PREFS_TTL_MS);
+
+export function clearAuthApiCache(): void {
+	meCache.clear();
+	preferencesCache.clear();
+}
 
 export interface LoginRequest {
 	email: string;
@@ -75,12 +87,14 @@ export const authApi = {
 		);
 		if (!apiClient.isAuthSessionEpoch(epoch))
 			return apiClient.bindAuthResult(authSessionChanged<LoginResponse>(), epoch);
-		if (result.code === 0 && result.data?.tokens?.access_token)
+		if (result.code === 0 && result.data?.tokens?.access_token) {
+			clearAuthApiCache();
 			apiClient.installAuthSession(
 				result.data.tokens.access_token,
 				result.data.tokens.refresh_token ?? null,
 				result.data.user.id
 			);
+		}
 		return apiClient.bindAuthResult(result);
 	},
 
@@ -93,31 +107,39 @@ export const authApi = {
 		return apiClient.get<{ needs_setup: boolean }>('/api/v1/auth/setup-status');
 	},
 
-	me(): Promise<ApiResult<{ user: User }>> {
-		return apiClient.get<{ user: User }>('/api/v1/auth/me');
+	me(options?: { force?: boolean }): Promise<ApiResult<{ user: User }>> {
+		return meCache.get(() => apiClient.get<{ user: User }>('/api/v1/auth/me'), options);
 	},
 
-	updateProfile(data: UpdateProfileRequest): Promise<ApiResult<{ user: User }>> {
-		return apiClient.put<{ user: User }>('/api/v1/auth/me/profile', data);
+	async updateProfile(data: UpdateProfileRequest): Promise<ApiResult<{ user: User }>> {
+		const result = await apiClient.put<{ user: User }>('/api/v1/auth/me/profile', data);
+		if (result.code === 0) meCache.clear();
+		return result;
 	},
 
 	updatePassword(data: UpdatePasswordRequest): Promise<ApiResult<null>> {
 		return apiClient.put<null>('/api/v1/auth/me/password', data);
 	},
 
-	getPreferences(): Promise<ApiResult<PreferencesAnswer>> {
-		return apiClient.get<PreferencesAnswer>('/api/v1/auth/me/preferences');
+	getPreferences(options?: { force?: boolean }): Promise<ApiResult<PreferencesAnswer>> {
+		return preferencesCache.get(
+			() => apiClient.get<PreferencesAnswer>('/api/v1/auth/me/preferences'),
+			options
+		);
 	},
 
-	updatePreferences(
+	async updatePreferences(
 		notification_prefs: NotificationPreferences
 	): Promise<ApiResult<PreferencesAnswer>> {
-		return apiClient.put<PreferencesAnswer>('/api/v1/auth/me/preferences', {
+		const result = await apiClient.put<PreferencesAnswer>('/api/v1/auth/me/preferences', {
 			notification_prefs
 		});
+		if (result.code === 0) preferencesCache.clear();
+		return result;
 	},
 
 	async logout(): Promise<ApiResult<null>> {
+		clearAuthApiCache();
 		if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
 			const channel = new BroadcastChannel('sv-session');
 			channel.postMessage({ type: 'signout', user: apiClient.getAuthPrincipal() });

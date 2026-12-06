@@ -71,11 +71,14 @@ export class FlowLagBadge {
 		return this.state;
 	}
 
-	/** First read now, then one every `intervalMs` until `stop()`. */
+	/** First read now, then one every `intervalMs` while visible until `stop()`. */
 	start(): void {
 		this.stop();
 		void this.refresh();
-		this.handle = this.deps.setInterval(() => void this.refresh(), this.deps.intervalMs);
+		this.handle = this.deps.setInterval(() => {
+			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+			void this.refresh();
+		}, this.deps.intervalMs);
 	}
 
 	stop(): void {

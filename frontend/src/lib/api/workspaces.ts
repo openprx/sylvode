@@ -1,4 +1,5 @@
 import { apiClient, type ApiResult, type PaginatedData } from './client';
+import { createKeyedApiCache } from './cache';
 
 export interface Workspace {
 	id: string;
@@ -22,6 +23,29 @@ export interface WorkspaceMember {
 }
 
 const WORKSPACE_LIST_TTL_MS = 15_000;
+const WORKSPACE_MEMBERS_TTL_MS = 60_000;
+
+const workspaceMembersCache =
+	createKeyedApiCache<PaginatedData<WorkspaceMember>>(WORKSPACE_MEMBERS_TTL_MS);
+
+/** Invalidates the shared workspace members cache for a workspace (or all workspaces if omitted). */
+export function invalidateWorkspaceMembersCache(workspaceId?: string): void {
+	if (workspaceId) workspaceMembersCache.invalidate(workspaceId);
+	else workspaceMembersCache.clear();
+}
+
+/** Shared cached member-list read used by both `workspacesApi.getMembers` and `membersApi.list`. */
+export function fetchWorkspaceMembersCached<T = WorkspaceMember>(
+	workspaceId: string,
+	options?: { force?: boolean }
+): Promise<ApiResult<PaginatedData<T>>> {
+	return workspaceMembersCache.get(
+		workspaceId,
+		() =>
+			apiClient.get<PaginatedData<WorkspaceMember>>(`/api/v1/workspaces/${workspaceId}/members`),
+		options
+	) as unknown as Promise<ApiResult<PaginatedData<T>>>;
+}
 
 interface CachedWorkspaceList {
 	epoch: number;
@@ -108,9 +132,10 @@ export const workspacesApi = {
 		return result;
 	},
 
-	getMembers(workspaceId: string): Promise<ApiResult<PaginatedData<WorkspaceMember>>> {
-		return apiClient.get<PaginatedData<WorkspaceMember>>(
-			`/api/v1/workspaces/${workspaceId}/members`
-		);
+	getMembers(
+		workspaceId: string,
+		options?: { force?: boolean }
+	): Promise<ApiResult<PaginatedData<WorkspaceMember>>> {
+		return fetchWorkspaceMembersCached(workspaceId, options);
 	}
 };

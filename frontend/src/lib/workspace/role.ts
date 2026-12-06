@@ -42,9 +42,12 @@ export type MembersFetcher = (
  * synchronously (fail closed) before it starts a read, and only the newest read may report its
  * role.
  */
+const ROLE_CACHE_TTL_MS = 60_000;
+
 export class WorkspaceRoleTracker {
 	private generation = 0;
 	private key: string | null = null;
+	private cache = new Map<string, { role: WorkspaceRole | null; expiresAt: number }>();
 
 	constructor(
 		private readonly fetchMembers: MembersFetcher,
@@ -56,21 +59,32 @@ export class WorkspaceRoleTracker {
 		if (key !== null && key === this.key) return null;
 		this.key = key;
 		const mine = ++this.generation;
+		if (!workspaceId || !userId || key === null) {
+			this.onChange(null);
+			return null;
+		}
+		const cached = this.cache.get(key);
+		if (cached && Date.now() < cached.expiresAt) {
+			this.onChange(cached.role);
+			return cached.role;
+		}
 		this.onChange(null);
-		if (!workspaceId || !userId) return null;
 		let role: WorkspaceRole | null = null;
 		let undecided = false;
+		let cacheable = false;
 		try {
 			const result = await this.fetchMembers(workspaceId);
 			// A read stopped locally (the auth session changed under it, the page navigated) says
 			// nothing about the role: forget the pair so the next `select` reads it again.
 			undecided = result.error_code === 'request_aborted';
+			cacheable = result.code === 0 && Boolean(result.data);
 			role = roleFromMembersResult(result, userId);
 		} catch {
 			role = null;
 		}
 		if (mine !== this.generation) return null;
 		if (undecided) this.key = null;
+		else if (cacheable) this.cache.set(key, { role, expiresAt: Date.now() + ROLE_CACHE_TTL_MS });
 		this.onChange(role);
 		return role;
 	}

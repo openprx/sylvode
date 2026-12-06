@@ -4,15 +4,20 @@
 // a missing `data`, a rejected promise, or a workspace that was never read.
 
 import { writable, type Readable } from 'svelte/store';
-import type { ApiResult } from '#lib/api/client.js';
+import { apiClient, type ApiResult } from '#lib/api/client.js';
 import type { FlowFeatureFlags } from '#lib/api/flow.js';
 import { FlowCommandService } from '#lib/flow/command-service.js';
 
 export type FlowFeatureFetcher = (workspaceId: string) => Promise<ApiResult<FlowFeatureFlags>>;
 
+export interface FlowFeatureStoreOptions {
+	/** Cache TTL in milliseconds per workspace (default 0: no caching). */
+	ttlMs?: number;
+}
+
 export interface FlowFeatureStore extends Readable<Record<string, boolean>> {
 	/** Reads the flag for `workspaceId` and records it; resolves to the recorded value. */
-	refresh(workspaceId: string): Promise<boolean>;
+	refresh(workspaceId: string, options?: { force?: boolean }): Promise<boolean>;
 	/** Records a flag value the caller already holds from a successful server response. */
 	set(workspaceId: string, enabled: boolean): void;
 	/** Synchronous read of the recorded value; `false` when never read. */
@@ -25,7 +30,13 @@ export function flowEnabledFromResult(result: ApiResult<FlowFeatureFlags> | null
 	return result.data.flow_enabled === true;
 }
 
-export function createFlowFeatureStore(fetcher: FlowFeatureFetcher): FlowFeatureStore {
+const FLOW_FEATURE_TTL_MS = 60_000;
+
+export function createFlowFeatureStore(
+	fetcher: FlowFeatureFetcher,
+	options: FlowFeatureStoreOptions = {}
+): FlowFeatureStore {
+	const ttlMs = options.ttlMs ?? 0;
 	const state = writable<Record<string, boolean>>({});
 	let snapshot: Record<string, boolean> = {};
 	state.subscribe((value) => {
@@ -34,6 +45,8 @@ export function createFlowFeatureStore(fetcher: FlowFeatureFetcher): FlowFeature
 	// Only the newest refresh per workspace may write, so a slow stale read cannot overwrite a
 	// value the settings page has just recorded from its own successful PUT.
 	const generation = new Map<string, number>();
+	const freshUntil = new Map<string, { epoch: number; expiresAt: number }>();
+	const inFlight = new Map<string, { epoch: number; promise: Promise<boolean> }>();
 
 	function record(workspaceId: string, enabled: boolean): void {
 		state.update((current) => ({ ...current, [workspaceId]: enabled }));
@@ -41,21 +54,58 @@ export function createFlowFeatureStore(fetcher: FlowFeatureFetcher): FlowFeature
 
 	return {
 		subscribe: state.subscribe,
-		async refresh(workspaceId: string): Promise<boolean> {
+		async refresh(workspaceId: string, opts?: { force?: boolean }): Promise<boolean> {
+			const epoch = apiClient.getAuthSessionEpoch();
+			const force = opts?.force === true;
+			if (!force && ttlMs > 0) {
+				const cached = freshUntil.get(workspaceId);
+				if (cached && cached.epoch === epoch && Date.now() < cached.expiresAt) {
+					return snapshot[workspaceId] === true;
+				}
+				const pending = inFlight.get(workspaceId);
+				if (pending && pending.epoch === epoch) {
+					return pending.promise;
+				}
+			}
 			const mine = (generation.get(workspaceId) ?? 0) + 1;
 			generation.set(workspaceId, mine);
-			let enabled = false;
-			try {
-				enabled = flowEnabledFromResult(await fetcher(workspaceId));
-			} catch {
-				enabled = false;
-			}
-			if (generation.get(workspaceId) === mine) record(workspaceId, enabled);
-			return snapshot[workspaceId] === true;
+			const promise = (async () => {
+				let enabled = false;
+				let succeeded = false;
+				try {
+					const result = await fetcher(workspaceId);
+					enabled = flowEnabledFromResult(result);
+					succeeded = result.code === 0 && Boolean(result.data);
+				} catch {
+					enabled = false;
+				}
+				if (generation.get(workspaceId) === mine) {
+					record(workspaceId, enabled);
+					if (ttlMs > 0 && succeeded && apiClient.isAuthSessionEpoch(epoch)) {
+						freshUntil.set(workspaceId, { epoch, expiresAt: Date.now() + ttlMs });
+					} else {
+						freshUntil.delete(workspaceId);
+					}
+				}
+				return snapshot[workspaceId] === true;
+			})().finally(() => {
+				if (inFlight.get(workspaceId)?.promise === promise) inFlight.delete(workspaceId);
+			});
+			if (ttlMs > 0) inFlight.set(workspaceId, { epoch, promise });
+			return promise;
 		},
 		set(workspaceId: string, enabled: boolean): void {
 			generation.set(workspaceId, (generation.get(workspaceId) ?? 0) + 1);
+			inFlight.delete(workspaceId);
 			record(workspaceId, enabled);
+			if (ttlMs > 0) {
+				freshUntil.set(workspaceId, {
+					epoch: apiClient.getAuthSessionEpoch(),
+					expiresAt: Date.now() + ttlMs
+				});
+			} else {
+				freshUntil.delete(workspaceId);
+			}
 		},
 		enabled(workspaceId: string): boolean {
 			return snapshot[workspaceId] === true;
@@ -65,6 +115,7 @@ export function createFlowFeatureStore(fetcher: FlowFeatureFetcher): FlowFeature
 
 const commands = new FlowCommandService();
 
-export const flowFeatureStore = createFlowFeatureStore((workspaceId) =>
-	commands.getFlowFeature(workspaceId)
+export const flowFeatureStore = createFlowFeatureStore(
+	(workspaceId) => commands.getFlowFeature(workspaceId),
+	{ ttlMs: FLOW_FEATURE_TTL_MS }
 );

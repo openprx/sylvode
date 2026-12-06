@@ -62,6 +62,7 @@
 	});
 
 	let projectLoadGen = 0;
+	let templatesLoadedWorkspace = '';
 	$effect(() => {
 		const workspaceId = s.workspaceId;
 		const projectId = s.projectId;
@@ -73,12 +74,15 @@
 			s.project = null;
 			s.forms = [];
 			s.showCreateForm = false;
+			if (templatesLoadedWorkspace !== workspaceId) {
+				s.templatePackages = [];
+				templatesLoadedWorkspace = '';
+			}
 			fp.loaders.clearSelectedFormState();
 			await Promise.all([
 				fp.loaders.loadCommerce(),
 				loadProject(),
 				loadForms(),
-				loadTemplatePackages(),
 				loadWorkspaceMembers()
 			]);
 			if (gen !== projectLoadGen) return;
@@ -89,6 +93,17 @@
 			if (!s.formsSessionKey) cleanFormsSession();
 			s.formsSessionReady = true;
 			await attachFormsSession();
+		});
+	});
+
+	// Defer template-package catalogue loading until the Create Form panel is actually shown.
+	$effect(() => {
+		const workspaceId = s.workspaceId;
+		const createVisible = !s.loading && (s.showCreateForm || s.forms.length === 0);
+		if (!workspaceId || !createVisible || templatesLoadedWorkspace === workspaceId) return;
+		templatesLoadedWorkspace = workspaceId;
+		untrack(() => {
+			void loadTemplatePackages();
 		});
 	});
 

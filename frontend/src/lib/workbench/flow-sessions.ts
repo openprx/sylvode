@@ -8,17 +8,38 @@ interface Pin {
 	objectId: string;
 	release(): void;
 }
-/** One repository per verified account, at most two resource slots per open task tab. */
+/** One repository per verified account (lazily created on first Flow route), at most two resource slots per open task tab. */
 export class FlowTaskSessions {
-	readonly repository: FlowObjectRepository;
+	private repo: FlowObjectRepository | null;
+	private repoPromise: Promise<FlowObjectRepository> | null = null;
 	private pins = new Map<string, Map<string, Pin>>();
 	private disposed = false;
 	constructor(
 		readonly userId: string,
 		private workbench: TaskWorkbench,
-		repository: FlowObjectRepository
+		repository?: FlowObjectRepository
 	) {
-		this.repository = repository;
+		this.repo = repository ?? null;
+	}
+	get repository(): FlowObjectRepository | null {
+		return this.repo;
+	}
+	/** Returns the account's shared repository, creating it via `factory` on first Flow mount. */
+	ensureRepository(factory: () => FlowObjectRepository): FlowObjectRepository {
+		if (!this.repo) this.repo = factory();
+		return this.repo;
+	}
+	private async getRepository(): Promise<FlowObjectRepository> {
+		if (this.repo) return this.repo;
+		if (!this.repoPromise) {
+			this.repoPromise = import('#lib/flow/object-repository.js').then(
+				({ FlowObjectRepository }) => {
+					if (!this.repo) this.repo = new FlowObjectRepository();
+					return this.repo;
+				}
+			);
+		}
+		return this.repoPromise;
 	}
 	async retain(
 		tabKey: string,
@@ -35,7 +56,14 @@ export class FlowTaskSessions {
 			return;
 		let slots = this.pins.get(tabKey);
 		if (slots?.get(slot)?.objectId === objectId) return;
-		const opened = await this.repository.open({
+		const repository = await this.getRepository();
+		if (
+			this.disposed ||
+			this.workbench.current.userId !== this.userId ||
+			!this.workbench.current.tabs.some((tab) => tab.key === tabKey)
+		)
+			return;
+		const opened = await repository.open({
 			scopeId,
 			objectId,
 			object,
@@ -46,7 +74,7 @@ export class FlowTaskSessions {
 			this.workbench.current.userId !== this.userId ||
 			!this.workbench.current.tabs.some((tab) => tab.key === tabKey)
 		) {
-			await this.repository.close(objectId);
+			await repository.close(objectId);
 			return;
 		}
 		if (!slots) {
@@ -57,19 +85,17 @@ export class FlowTaskSessions {
 		slots.get(slot)?.release();
 		let initialized = false;
 		let sequence = -1;
-		const unsubscribeProjection = this.repository
-			.getProjection(objectId)
-			.subscribe((projection) => {
-				if (slot === 'page' && projection.title) this.workbench.setTitle(tabKey, projection.title);
-				if (
-					initialized &&
-					projection.documentSeq > sequence &&
-					this.workbench.current.active !== tabKey
-				)
-					this.workbench.markChanged(tabKey);
-				sequence = projection.documentSeq;
-				initialized = true;
-			});
+		const unsubscribeProjection = repository.getProjection(objectId).subscribe((projection) => {
+			if (slot === 'page' && projection.title) this.workbench.setTitle(tabKey, projection.title);
+			if (
+				initialized &&
+				projection.documentSeq > sequence &&
+				this.workbench.current.active !== tabKey
+			)
+				this.workbench.markChanged(tabKey);
+			sequence = projection.documentSeq;
+			initialized = true;
+		});
 		const unsubscribePending =
 			slot === 'page'
 				? opened.pending.subscribe((count) =>
@@ -106,7 +132,7 @@ export class FlowTaskSessions {
 				unsubscribeBody();
 				unsubscribeGeneration();
 				unsubscribeDoc();
-				void this.repository.close(objectId);
+				void repository.close(objectId);
 			}
 		});
 	}
@@ -120,6 +146,7 @@ export class FlowTaskSessions {
 		if (this.disposed) return;
 		this.disposed = true;
 		for (const key of [...this.pins.keys()]) this.release(key);
-		void this.repository.disposeAll();
+		if (this.repo) void this.repo.disposeAll();
+		else if (this.repoPromise) void this.repoPromise.then((repo) => repo.disposeAll());
 	}
 }

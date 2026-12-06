@@ -67,6 +67,7 @@ import {
 	type RecoveryDraftEntry
 } from './outbox';
 import { CACHE_DB_PREFIX, flowDatabaseName } from './local-data';
+import { loadLoro } from './loro-loader';
 import {
 	FlowOfflineSync,
 	type OfflineSyncHost,
@@ -90,58 +91,92 @@ const STORE_NAME = 'snapshots';
 
 interface CachedSnapshot {
 	objectId: string;
-	snapshotBytes: Uint8Array;
 	headSeq: number;
 	headFrontier: string;
 	cachedAt: number;
 }
 
-/** Opens `userId`'s snapshot cache (`local-data.ts`: one database per user), or `null` without a
- * user or without IndexedDB. Each caller closes the connection when its transaction ends. */
+// Reuse one open IndexedDB connection per (IDBFactory, database name) instead of opening and
+// closing a fresh handle on every cache read/write. Keying by factory keeps test suites that swap
+// `globalThis.indexedDB` completely isolated, and `onversionchange` closes & evicts the cached
+// handle immediately so logout's `deleteDatabase` never blocks.
+const openCacheDbs = new WeakMap<IDBFactory, Map<string, Promise<IDBDatabase | null>>>();
+
 function openIndexedDb(userId: string | null): Promise<IDBDatabase | null> {
-	return new Promise((resolve) => {
-		const name = flowDatabaseName(CACHE_DB_PREFIX, userId);
-		if (!name || typeof indexedDB === 'undefined') {
-			resolve(null);
-			return;
-		}
+	const name = flowDatabaseName(CACHE_DB_PREFIX, userId);
+	if (!name || typeof indexedDB === 'undefined') {
+		return Promise.resolve(null);
+	}
+	const factory = indexedDB;
+	let byName = openCacheDbs.get(factory);
+	if (!byName) {
+		byName = new Map();
+		openCacheDbs.set(factory, byName);
+	}
+	const existing = byName.get(name);
+	if (existing) return existing;
+
+	const pending = new Promise<IDBDatabase | null>((resolve) => {
 		let request: IDBOpenDBRequest;
 		try {
-			request = indexedDB.open(name, 1);
+			request = factory.open(name, 1);
 		} catch {
+			byName?.delete(name);
 			resolve(null);
 			return;
 		}
 		request.onupgradeneeded = () => {
-			request.result.createObjectStore(STORE_NAME, { keyPath: 'objectId' });
+			if (!request.result.objectStoreNames.contains(STORE_NAME)) {
+				request.result.createObjectStore(STORE_NAME, { keyPath: 'objectId' });
+			}
 		};
 		request.onsuccess = () => {
 			const db = request.result;
-			db.onversionchange = () => db.close();
+			const evict = () => {
+				if (byName?.get(name) === pending) byName.delete(name);
+			};
+			db.onversionchange = () => {
+				evict();
+				db.close();
+			};
+			db.onclose = evict;
 			resolve(db);
 		};
-		request.onerror = () => resolve(null);
+		request.onerror = () => {
+			if (byName?.get(name) === pending) byName.delete(name);
+			resolve(null);
+		};
 	});
+	byName.set(name, pending);
+	return pending;
 }
 
-async function readCachedSnapshot(
+async function readCachedHead(
 	userId: string | null,
 	objectId: string
 ): Promise<CachedSnapshot | null> {
 	const db = await openIndexedDb(userId);
 	if (!db) return null;
 	return new Promise((resolve) => {
-		const finish = (value: CachedSnapshot | null) => {
-			db.close();
-			resolve(value);
-		};
 		try {
 			const tx = db.transaction(STORE_NAME, 'readonly');
 			const req = tx.objectStore(STORE_NAME).get(objectId);
-			req.onsuccess = () => finish((req.result as CachedSnapshot | undefined) ?? null);
-			req.onerror = () => finish(null);
+			req.onsuccess = () => {
+				const raw = req.result as Partial<CachedSnapshot> | undefined;
+				if (!raw || typeof raw.headSeq !== 'number') {
+					resolve(null);
+					return;
+				}
+				resolve({
+					objectId: raw.objectId ?? objectId,
+					headSeq: raw.headSeq,
+					headFrontier: raw.headFrontier ?? '',
+					cachedAt: raw.cachedAt ?? 0
+				});
+			};
+			req.onerror = () => resolve(null);
 		} catch {
-			finish(null);
+			resolve(null);
 		}
 	});
 }
@@ -150,18 +185,14 @@ async function writeCachedSnapshot(userId: string | null, entry: CachedSnapshot)
 	const db = await openIndexedDb(userId);
 	if (!db) return;
 	await new Promise<void>((resolve) => {
-		const finish = () => {
-			db.close();
-			resolve();
-		};
 		try {
 			const tx = db.transaction(STORE_NAME, 'readwrite');
 			tx.objectStore(STORE_NAME).put(entry);
-			tx.oncomplete = finish;
-			tx.onerror = finish;
-			tx.onabort = finish;
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => resolve();
+			tx.onabort = () => resolve();
 		} catch {
-			finish();
+			resolve();
 		}
 	});
 }
@@ -170,18 +201,14 @@ async function deleteCachedSnapshot(userId: string | null, objectId: string): Pr
 	const db = await openIndexedDb(userId);
 	if (!db) return;
 	await new Promise<void>((resolve) => {
-		const finish = () => {
-			db.close();
-			resolve();
-		};
 		try {
 			const tx = db.transaction(STORE_NAME, 'readwrite');
 			tx.objectStore(STORE_NAME).delete(objectId);
-			tx.oncomplete = finish;
-			tx.onerror = finish;
-			tx.onabort = finish;
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => resolve();
+			tx.onabort = () => resolve();
 		} catch {
-			finish();
+			resolve();
 		}
 	});
 }
@@ -378,10 +405,6 @@ class OpenEntry implements OpenFlowObjectResult {
 interface OpenRecordEntry {
 	refCount: number;
 	view: Promise<FlowObjectView>;
-}
-
-async function loadLoro(): Promise<typeof import('loro-crdt')> {
-	return import('loro-crdt');
 }
 
 function fromBase64(value: string): Uint8Array {
@@ -593,7 +616,6 @@ export class FlowObjectRepository {
 					);
 					void writeCachedSnapshot(userId, {
 						objectId: input.objectId,
-						snapshotBytes: target.export({ mode: 'snapshot' }),
 						headSeq: payload.headSeq,
 						headFrontier: payload.headFrontier,
 						cachedAt: Date.now()
@@ -811,7 +833,7 @@ export class FlowObjectRepository {
 		// snapshot loads, then gets overwritten wholesale by the first `onSnapshot` above. Not a
 		// second writable source -- `doc` is not mutated from this branch, only read for a
 		// display-only best-effort seed value that the projection re-derives from the real doc.
-		const cached = await readCachedSnapshot(userId, input.objectId);
+		const cached = await readCachedHead(userId, input.objectId);
 		if (cached && !input.signal.aborted) {
 			projection.applyEngineDiff(
 				{ documentId: object.document_id } satisfies EngineDiff,

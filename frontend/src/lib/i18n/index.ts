@@ -33,38 +33,40 @@ export {
 const uiZh = import.meta.glob<Messages>(
 	'../{ui,shell,surface,project,oauth,milestones,notifications,governance,admin,setup,flow,webhooks,people,nav,forms,market,spaces,payments,enterprise}/**/locale.zh.json',
 	{
-		eager: true,
+		eager: false,
 		import: 'default'
 	}
 );
 const uiEn = import.meta.glob<Messages>(
 	'../{ui,shell,surface,project,oauth,milestones,notifications,governance,admin,setup,flow,webhooks,people,nav,forms,market,spaces,payments,enterprise}/**/locale.en.json',
 	{
-		eager: true,
+		eager: false,
 		import: 'default'
 	}
 );
 
-register('zh', async () =>
-	mergeMessages(
-		(await import('./zh.json')).default as Messages,
-		(await import('./ux-guardrails.zh.json')).default as Messages,
-		(await import('./ux-plugins-nav.zh.json')).default as Messages,
-		(await import('./ux-work-surfaces.zh.json')).default as Messages,
-		(await import('./ux-p4-settings.zh.json')).default as Messages,
-		...Object.values(uiZh)
-	)
-);
-register('en', async () =>
-	mergeMessages(
-		(await import('./en.json')).default as Messages,
-		(await import('./ux-guardrails.en.json')).default as Messages,
-		(await import('./ux-plugins-nav.en.json')).default as Messages,
-		(await import('./ux-work-surfaces.en.json')).default as Messages,
-		(await import('./ux-p4-settings.en.json')).default as Messages,
-		...Object.values(uiEn)
-	)
-);
+register('zh', async () => {
+	const [base, guardrails, pluginsNav, workSurfaces, p4Settings, ...modules] = await Promise.all([
+		import('./zh.json').then((m) => m.default as Messages),
+		import('./ux-guardrails.zh.json').then((m) => m.default as Messages),
+		import('./ux-plugins-nav.zh.json').then((m) => m.default as Messages),
+		import('./ux-work-surfaces.zh.json').then((m) => m.default as Messages),
+		import('./ux-p4-settings.zh.json').then((m) => m.default as Messages),
+		...Object.values(uiZh).map((load) => load())
+	]);
+	return mergeMessages(base, guardrails, pluginsNav, workSurfaces, p4Settings, ...modules);
+});
+register('en', async () => {
+	const [base, guardrails, pluginsNav, workSurfaces, p4Settings, ...modules] = await Promise.all([
+		import('./en.json').then((m) => m.default as Messages),
+		import('./ux-guardrails.en.json').then((m) => m.default as Messages),
+		import('./ux-plugins-nav.en.json').then((m) => m.default as Messages),
+		import('./ux-work-surfaces.en.json').then((m) => m.default as Messages),
+		import('./ux-p4-settings.en.json').then((m) => m.default as Messages),
+		...Object.values(uiEn).map((load) => load())
+	]);
+	return mergeMessages(base, guardrails, pluginsNav, workSurfaces, p4Settings, ...modules);
+});
 
 type LazyPackLocale = Exclude<SupportedLocale, 'zh' | 'en'>;
 

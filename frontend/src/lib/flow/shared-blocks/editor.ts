@@ -5,6 +5,7 @@ import { pageInlineRuns } from '../inline-runs';
 import { createPageSchema, safeEditorHref, type FlowMark } from '../editor-schema';
 import type { SharedContent } from './contracts';
 import { registerEditorUndoPolicy } from '../editor-batch';
+import { loadLoro } from '../loro-loader';
 import { configLoroTextStyle } from '../vendor/loro-prosemirror/text-style';
 export function sharedEditorNode(schema: Schema, content: SharedContent): Node {
 	if (!('text' in content)) throw new Error('shared_member_not_text');
@@ -62,7 +63,7 @@ async function modules() {
 		import('prosemirror-view'),
 		import('prosemirror-commands'),
 		import('prosemirror-keymap'),
-		import('loro-crdt'),
+		loadLoro(),
 		import('../vendor/loro-prosemirror')
 	]).then(([pm, state, view, commands, keymap, loro, binding]) => ({
 		pm,

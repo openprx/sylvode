@@ -9,6 +9,7 @@ export function recalledEditorSelection(doc: object): RelativeSelection | undefi
 	return selections.get(doc);
 }
 import type { LoroDoc, UndoManager } from 'loro-crdt';
+import { loadLoro } from './loro-loader';
 const histories = new WeakMap<object, UndoManager>();
 const undoGenerations = new WeakMap<object, { current: number; stop: () => void }>();
 export function editorUndoGeneration(doc: LoroDoc): number {
@@ -32,7 +33,7 @@ export async function pageUndoManager(doc: LoroDoc): Promise<UndoManager> {
 	if (closedDocs.has(doc)) throw new Error('Document closed');
 	const current = histories.get(doc);
 	if (current) return current;
-	const { UndoManager } = await import('loro-crdt');
+	const { UndoManager } = await loadLoro();
 	// Recheck after dynamic import: simultaneous view mounts share one manager.
 	if (closedDocs.has(doc)) throw new Error('Document closed');
 	const existing = histories.get(doc);

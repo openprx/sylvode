@@ -29,6 +29,8 @@ import {
 	workspaceHomeTitle,
 	type Translate
 } from '../src/lib/workspace/home';
+import { clearAuthApiCache } from '../src/lib/api/auth';
+import { invalidateWorkspaceMembersCache } from '../src/lib/api/workspaces';
 import { createFlowFeatureStore } from '../src/lib/stores/flow-feature';
 import type { Project } from '../src/lib/api/projects';
 
@@ -325,6 +327,8 @@ const workspaceRow = {
 };
 
 function serve(overrides: Record<string, Reply> = {}): void {
+	clearAuthApiCache();
+	invalidateWorkspaceMembersCache();
 	calls = [];
 	const projects = Array.from({ length: 7 }, (_, i) =>
 		project(i + 1, `2026-10-0${i + 1}T00:00:00Z`)
