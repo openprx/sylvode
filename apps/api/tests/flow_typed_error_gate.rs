@@ -865,6 +865,9 @@ fn every_flow_route_is_registered_behind_the_typed_database_failure_boundary() {
         // Database test files (`#[cfg(test)]` modules declared in a parent file) with their own
         // fixture routers.
         .filter(|path| !path.ends_with("db_tests.rs"))
+        // Unit test modules (`#[cfg(test)] mod tests;` declared in a parent file) with their own
+        // fixture routers.
+        .filter(|path| !path.ends_with("/tests.rs"))
         .collect();
     assert!(
         !outside_oauth.is_empty() && outside_oauth.iter().all(|path| path.starts_with("router/")),

@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use axum::{
     Extension, Json, Router,
+    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
@@ -759,9 +760,9 @@ async fn execute_endpoint(
     Extension(ctx): Extension<Arc<ActionsContext>>,
     uri: Uri,
     headers: HeaderMap,
-    Json(req): Json<ExecuteActionRequest>,
+    body: Bytes,
 ) -> Response {
-    match handle_execute(&state, &ctx, &uri, &headers, req).await {
+    match handle_execute(&state, &ctx, &uri, &headers, &body).await {
         Ok(response) => response,
         Err(error) => error,
     }
@@ -772,7 +773,7 @@ async fn handle_execute(
     ctx: &ActionsContext,
     uri: &Uri,
     headers: &HeaderMap,
-    req: ExecuteActionRequest,
+    body: &[u8],
 ) -> Result<Response, Response> {
     let started = Instant::now();
     let with_metadata = |error: OAuthBearerError| match &ctx.resource_metadata {
@@ -786,7 +787,6 @@ async fn handle_execute(
         )));
     }
     let token = bearer_token(headers).map_err(with_metadata)?;
-    let idempotency_key = parse_idempotency_key(headers).map_err(with_metadata)?;
 
     let validated = validate_access_token(&state.db, token, AudienceRule::Api(ForwardCredential::absent()))
         .await
@@ -796,6 +796,10 @@ async fn handle_execute(
         return Err(with_metadata(OAuthBearerError::from(limited)));
     }
     note_use(&state.db, validated.token_id, validated.grant_id);
+
+    let idempotency_key = parse_idempotency_key(headers).map_err(with_metadata)?;
+    let req: ExecuteActionRequest = serde_json::from_slice(body)
+        .map_err(|_| with_metadata(OAuthBearerError::invalid_request("invalid action request body")))?;
 
     let request_id = Uuid::new_v4();
     let response = execute_authenticated(state, ctx, &validated, &idempotency_key, req).await;

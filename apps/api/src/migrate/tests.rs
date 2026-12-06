@@ -182,6 +182,13 @@ fn only_the_intended_routes_are_reachable_without_authentication() {
         // Signed, expiring download links; the handler verifies the HMAC itself.
         "/api/v1/uploads/signatures/{file_name}/download",
         "/api/v1/form-attachments/{attachment_id}/download",
+        // Signed payment provider webhooks; the handler verifies the provider HMAC/signature itself.
+        "/api/v1/payments/webhooks/{workspace_id}/{provider_key}",
+        // Enterprise SSO discovery, login initiation, and IdP OIDC/SAML callback run before a
+        // Sylvode session exists.
+        "/api/v1/sso/workspaces/{ws_slug}/providers",
+        "/api/v1/sso/{provider_id}/start",
+        "/api/v1/sso/{provider_id}/callback",
         // Liveness and readiness probes.
         "/health",
         "/ready",

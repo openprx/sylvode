@@ -673,6 +673,9 @@ fn registered_routes(router: &Router) -> Vec<RegisteredRoute> {
 enum Class {
     /// On the allow-list: the middleware lets a connection with the scope through to the handler.
     Allowed,
+    /// An OAuth delegated route that validates `sva_*` bearer tokens and per-action scopes in its
+    /// own handler rather than going through `DELEGATED_ROUTES`.
+    HandlerDelegated,
     /// Behind the delegated branch and not on the allow-list: refused with `insufficient_scope`.
     RouteDenied,
     /// Behind another authentication middleware (user JWT, administrator): the token is no
@@ -719,6 +722,13 @@ const PUBLIC_ROUTES: &[(&str, &str)] = &[
     // Signed downloads: authorised by a signature in the query, not by a bearer token.
     ("GET", "/api/v1/uploads/signatures/{file_name}/download"),
     ("GET", "/api/v1/form-attachments/{attachment_id}/download"),
+    // Signed payment provider webhooks: authenticated by provider HMAC/signature in the handler.
+    ("POST", "/api/v1/payments/webhooks/{workspace_id}/{provider_key}"),
+    // Enterprise SSO sign-in flow: pre-login provider discovery, login initiation, and IdP
+    // OIDC/SAML callback run before any session exists.
+    ("GET", "/api/v1/sso/workspaces/{ws_slug}/providers"),
+    ("POST", "/api/v1/sso/{provider_id}/start"),
+    ("POST", "/api/v1/sso/{provider_id}/callback"),
     // Public Flow shares: authorised by the share token in the path.
     ("GET", "/api/v2/flow/public-shares/{token}"),
     ("GET", "/api/v2/flow/public-shares/{token}/assets/{asset_id}"),
@@ -754,6 +764,16 @@ const DENIED_TO_DELEGATED: &[(&str, &str)] = &[
     // `[inbound]` is off, which is how it runs in this test's world. The 401 is asserted against
     // an enabled endpoint in `inbound::db_tests`.
     ("POST", "/api/v1/inbound/events"),
+];
+
+/// OAuth routes that accept delegated `sva_*` bearer tokens and enforce their own handler-level
+/// token and per-action scope validation rather than using the `DELEGATED_ROUTES` middleware.
+/// Each entry must refuse anonymous callers with 401 and let a valid delegated token reach the
+/// handler (not 401/403).
+const SELF_AUTH_DELEGATED: &[(&str, &str)] = &[
+    // One-tap interactive card actions: validates `sva_*` bearer token, HMAC-bound action token,
+    // and per-action scopes inside `oauth::actions`.
+    ("POST", "/api/v1/oauth/actions/execute"),
 ];
 
 fn concrete_unlisted(path: &str) -> String {
@@ -846,6 +866,7 @@ async fn every_route_is_on_the_allow_list_with_a_scope_or_denied() {
     let mut public_seen = BTreeSet::new();
     let mut undecided: Vec<String> = Vec::new();
     let mut allowed_seen = BTreeSet::new();
+    let mut self_auth_seen = BTreeSet::new();
     let mut denied_seen = BTreeSet::new();
     let mut pairs = 0_u32;
     for route in &routes {
@@ -876,6 +897,22 @@ async fn every_route_is_on_the_allow_list_with_a_scope_or_denied() {
                 );
                 denied_seen.insert((*method, route.path.clone()));
                 Class::HandlerDenied
+            } else if SELF_AUTH_DELEGATED.contains(&(method, route.path.as_str())) {
+                assert_eq!(
+                    anonymous.status,
+                    StatusCode::UNAUTHORIZED,
+                    "{label}: anonymous caller must be refused with 401, answered {} {}",
+                    anonymous.status,
+                    anonymous.text()
+                );
+                assert!(
+                    !matches!(delegated.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
+                    "{label}: valid delegated token must reach the handler, answered {} {}",
+                    delegated.status,
+                    delegated.text()
+                );
+                self_auth_seen.insert((*method, route.path.clone()));
+                Class::HandlerDelegated
             } else if let Some(entry) = entry {
                 assert!(
                     !delegated.refused_by_delegation(),
@@ -950,6 +987,7 @@ async fn every_route_is_on_the_allow_list_with_a_scope_or_denied() {
             *tally
                 .entry(match class {
                     Class::Allowed => "allowed",
+                    Class::HandlerDelegated => "allowed by self-authenticating OAuth handler",
                     Class::RouteDenied => "denied by route",
                     Class::OtherAuthDenied => "denied by other authentication",
                     Class::HandlerDenied => "denied by the management handler",
@@ -969,6 +1007,12 @@ async fn every_route_is_on_the_allow_list_with_a_scope_or_denied() {
         assert!(
             denied_seen.contains(&(*method, (*path).to_string())),
             "{method} {path} is in DENIED_TO_DELEGATED but is not a registered route"
+        );
+    }
+    for (method, path) in SELF_AUTH_DELEGATED {
+        assert!(
+            self_auth_seen.contains(&(*method, (*path).to_string())),
+            "{method} {path} is in SELF_AUTH_DELEGATED but is not a registered route"
         );
     }
     for (method, path) in PUBLIC_ROUTES {
