@@ -111,7 +111,7 @@ async fn a_fresh_database_gets_twelve_tables_four_triggers_and_the_ramflux_clien
             "http://[::1]/oauth/sylvode/callback"
         ]
     );
-    // Migration 0125 widens the first release's read set with the write scopes and the forms scopes.
+    // Migrations 0125 and 0190 widen the first release's read set with write, forms, and Stage 3 approval scopes.
     assert_eq!(
         client.allowed_scopes,
         [
@@ -120,9 +120,12 @@ async fn a_fresh_database_gets_twelve_tables_four_triggers_and_the_ramflux_clien
             "work_items:write",
             "forms:read",
             "forms:write",
+            "forms:events",
             "notifications:read",
             "notifications:write",
             "tasks:read",
+            "approvals:read",
+            "approvals:write",
             "offline_access"
         ]
     );

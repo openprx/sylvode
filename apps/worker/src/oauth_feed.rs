@@ -134,6 +134,23 @@ struct WorkItemRow {
 }
 
 #[derive(Debug, FromQueryResult)]
+struct DraftRow {
+    id: Uuid,
+    kind: String,
+    target: Value,
+    spec: Value,
+    author_id: Uuid,
+    author_name: Option<String>,
+    note: Option<String>,
+    review_digest: String,
+    status: String,
+    reviewed_by: Option<Uuid>,
+    reviewer_name: Option<String>,
+    review_comment: Option<String>,
+    expires_at: Option<platform::timestamp::Timestamp>,
+}
+
+#[derive(Debug, FromQueryResult)]
 struct Flag {
     locked: bool,
 }
@@ -213,6 +230,79 @@ fn task_subject(outbox: &OutboxRow, task: &TaskRow, work_items: &HashMap<Uuid, W
     subject
 }
 
+/// The frozen subject of an approval event (`approval.requested` / `approval.resolved`) built from
+/// an `artefact_drafts` row without copying raw spec/secret values.
+fn draft_subject(outbox: &OutboxRow, draft: &DraftRow) -> Value {
+    let status = detail_text(&outbox.detail, "to").unwrap_or(&draft.status);
+    let title = draft
+        .spec
+        .get("title")
+        .and_then(Value::as_str)
+        .or_else(|| draft.spec.get("name").and_then(Value::as_str))
+        .or_else(|| draft.target.get("title").and_then(Value::as_str))
+        .or_else(|| draft.target.get("name").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&draft.kind);
+    let summary = draft
+        .note
+        .as_deref()
+        .or_else(|| draft.spec.get("summary").and_then(Value::as_str))
+        .or_else(|| draft.spec.get("description").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    let mut subject = json!({
+        "kind": "approval",
+        "draft_id": draft.id,
+        "draft_kind": draft.kind,
+        "title": title,
+        "status": status,
+        "review_digest": draft.review_digest,
+    });
+    let Some(map) = subject.as_object_mut() else {
+        return subject;
+    };
+    if let Some(summary) = summary {
+        map.insert("summary".to_owned(), json!(summary));
+    }
+    if let Some(note) = draft.note.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+        map.insert("note".to_owned(), json!(note));
+    }
+    if let Some(expires_at) = draft.expires_at {
+        map.insert("expires_at".to_owned(), json!(expires_at.to_rfc3339()));
+    }
+    if outbox.event_type == "approval.resolved" {
+        map.insert("decision".to_owned(), json!(status));
+        if let Some(comment) = draft
+            .review_comment
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            map.insert("comment".to_owned(), json!(comment));
+        }
+        if let (Some(reviewer_id), Some(reviewer_name)) = (
+            draft.reviewed_by,
+            draft
+                .reviewer_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        ) {
+            map.insert("actor".to_owned(), json!({"id": reviewer_id, "name": reviewer_name}));
+        }
+    } else if let Some(author_name) = draft
+        .author_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        map.insert("actor".to_owned(), json!({"id": draft.author_id, "name": author_name}));
+    }
+    subject
+}
+
 fn ids_of(rows: &[OutboxRow], source: &str) -> Vec<Uuid> {
     rows.iter()
         .filter(|row| row.source == source)
@@ -287,6 +377,26 @@ pub async fn process_batch(tx: &DatabaseTransaction) -> Result<TickReport, DbErr
     .into_iter()
     .map(|row| (row.id, row))
     .collect();
+    let draft_ids = ids_of(&rows, "artefact_draft");
+    let drafts: HashMap<Uuid, DraftRow> = if draft_ids.is_empty() {
+        HashMap::new()
+    } else {
+        DraftRow::find_by_statement(statement(
+            "SELECT d.id, d.kind, d.target, d.spec, d.author_id, au.name AS author_name, \
+                    d.note, d.review_digest, d.status, d.reviewed_by, ru.name AS reviewer_name, \
+                    d.review_comment, d.expires_at \
+             FROM artefact_drafts d \
+             LEFT JOIN users au ON au.id = d.author_id \
+             LEFT JOIN users ru ON ru.id = d.reviewed_by \
+             WHERE d.id = ANY($1)",
+            vec![draft_ids.into()],
+        ))
+        .all(tx)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row))
+        .collect()
+    };
 
     let mut report = TickReport::default();
     let mut processed = Vec::with_capacity(rows.len());
@@ -299,6 +409,7 @@ pub async fn process_batch(tx: &DatabaseTransaction) -> Result<TickReport, DbErr
             "ai_task" => tasks
                 .get(&row.source_id)
                 .map(|task| task_subject(row, task, &work_items)),
+            "artefact_draft" => drafts.get(&row.source_id).map(|draft| draft_subject(row, draft)),
             _ => None,
         };
         let Some(subject) = subject else {
