@@ -338,12 +338,18 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 			key,
 			state: {
 				init: (_config, state) => decorate(state, this.remotePeers),
-				apply: (tr, previous, _old, newState) => {
+				apply: (tr, previous, oldState, newState) => {
 					const meta = tr.getMeta(key) as { peers: ReadonlyArray<RemotePresence> } | undefined;
 					if (meta) return decorate(newState, meta.peers);
 					if (this.remotePeers.length === 0) return pmView.DecorationSet.empty;
-					// Remote/local content changes move blocks: recompute from the same peers.
-					return tr.docChanged
+					const syncKey = this.mods?.loroPm.loroSyncPluginKey;
+					const syncChanged =
+						syncKey !== undefined &&
+						(Boolean(tr.getMeta(syncKey)) ||
+							syncKey.getState(oldState)?.mapping !== syncKey.getState(newState)?.mapping);
+					// Remote/local content changes and LoroSyncPlugin `doc-changed` mapping updates move
+					// or replace block node instances: recompute from the same peers.
+					return tr.docChanged || syncChanged
 						? decorate(newState, this.remotePeers)
 						: previous.map(tr.mapping, tr.doc);
 				}
@@ -436,6 +442,13 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 						(Boolean(tr.getMeta(syncKey)) ||
 							syncKey.getState(oldState)?.mapping !== syncKey.getState(newState)?.mapping);
 					if (!tr.docChanged && !syncChanged) return prev;
+					// LoroSyncPlugin mutates `mapping` in place on its appended `doc-changed`
+					// transaction without changing `newState.doc`; clear the cached reverse WeakMap
+					// so decorations, presence cursors, and blockIdAtPos see the new Node instances.
+					if (syncChanged) {
+						this.reverseMappingDoc = null;
+						this.reverseMappingSource = null;
+					}
 					return computeDecorations(newState);
 				}
 			},

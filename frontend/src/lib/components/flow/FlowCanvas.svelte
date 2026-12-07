@@ -130,6 +130,7 @@
 
 	let host: HTMLDivElement | undefined = $state();
 	let adapter: FlowEditorAdapter | null = null;
+	let mountedDoc: LoroDocType | null = null;
 	let slashMenu = $state<SlashMenuState>({ active: false, query: '', coords: null });
 	let findOpen = $state(false);
 	let findInput: HTMLInputElement | undefined = $state();
@@ -563,8 +564,10 @@
 	onMount(() => {
 		const editorHost = host;
 		editorHost?.addEventListener('focusin', showSelectedBlockHandle);
+		const currentDoc = doc;
+		mountedDoc = currentDoc;
 		bodyJobs = repository.bodyJobs(objectId);
-		adapter = new FlowEditorAdapter(doc, {
+		adapter = new FlowEditorAdapter(currentDoc, {
 			body: { objectId, jobs: bodyJobs },
 			onClipboardError: (reason) => {
 				inputError =
@@ -621,7 +624,7 @@
 				mounted.setRemotePresence(peers);
 				bodyReady = true;
 				refreshPageTools();
-				const saved = recalledEditorSelection(doc);
+				const saved = recalledEditorSelection(currentDoc);
 				if (saved) mounted.restoreSelection(saved);
 			});
 		const unsubscribe = presence?.subscribe((value) => {
@@ -660,7 +663,7 @@
 			editorHost?.removeEventListener('focusin', showSelectedBlockHandle);
 			unsubscribe?.();
 			const saved = adapter?.getSelection();
-			if (saved) rememberEditorSelection(doc, saved);
+			if (saved) rememberEditorSelection(currentDoc, saved);
 			void adapter?.destroy();
 		};
 	});
@@ -679,7 +682,7 @@
 		handleRafId = cancelFrame(handleRafId);
 		cancelPointerDrag();
 		const saved = adapter?.getSelection();
-		if (saved) rememberEditorSelection(doc, saved);
+		if (saved && mountedDoc) rememberEditorSelection(mountedDoc, saved);
 		void adapter?.destroy();
 	});
 

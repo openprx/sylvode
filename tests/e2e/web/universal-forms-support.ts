@@ -158,3 +158,29 @@ export async function signIn(page: Page, session: LoginData): Promise<void> {
 export function formsPath(world: FormsWorld, formId: string): string {
 	return `/workspace/${world.workspaceId}/projects/${world.projectId}/forms?form=${formId}`;
 }
+
+export type FormConfigMode = 'design' | 'layout' | 'permissions' | 'importExport';
+
+const MODE_TAB_LABELS: Record<FormConfigMode, string> = {
+	design: '字段设计',
+	layout: '详情布局',
+	permissions: '权限',
+	importExport: '导入导出'
+};
+
+/**
+ * Opens a form configuration mode from either the data-list toolbar's "表单设置" dropdown
+ * (`[data-form-settings-trigger]`) or the config workbench tabs (`FormWorkflowTabs`).
+ */
+export async function openFormMode(page: Page, mode: FormConfigMode): Promise<void> {
+	const trigger = page.locator('[data-form-settings-trigger]');
+	await expect(
+		page.locator('[data-form-settings-trigger], [data-form-config-workbench]').first()
+	).toBeVisible();
+	if (await trigger.isVisible()) {
+		await trigger.click();
+		await page.locator(`[data-form-settings-mode="${mode}"]`).click();
+		return;
+	}
+	await page.getByRole('button', { name: MODE_TAB_LABELS[mode] }).click();
+}

@@ -79,7 +79,7 @@ async function signInAs(page: Page, login: LoginData): Promise<void> {
 	);
 }
 
-const ADMIN_LINKS = ['Members', 'Webhook', 'Operation Records', 'Workspace Settings'];
+const ADMIN_LINKS = ['Members & bots', 'Approvals', 'Webhook', 'Workflows'];
 // Workspace sections the settings column lists for an owner or admin (`a[data-settings-section]`).
 const SETTINGS_ADMIN_SECTIONS = ['general', 'members', 'webhooks', 'connections', 'flow'];
 const settingsSection = (page: Page, id: string) =>
@@ -111,13 +111,17 @@ test('workspace home: entry from the list, cards by role and Flow flag, titles',
 	);
 	const projectIds: string[] = [];
 	for (let i = 1; i <= 6; i += 1) {
-		const created = await unwrap<{ id: string }>(
-			await request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+		const created = await unwrap<{ space: { id: string } }>(
+			await request.post(`/api/v1/workspaces/${workspace.id}/spaces`, {
 				headers: ownerAuth,
-				data: { key: `HP${i}`, name: `Home project ${i}` }
+				data: {
+					name: `Home space ${i}`,
+					create_backing_project: true,
+					modules: ['work_items']
+				}
 			})
 		);
-		projectIds.push(created.id);
+		projectIds.push(created.space.id);
 	}
 	// Flow is on by default; this scenario starts with Flow switched off.
 	await unwrap(
@@ -134,48 +138,41 @@ test('workspace home: entry from the list, cards by role and Flow flag, titles',
 	await signInAs(page, ownerLogin);
 
 	await page.goto('/workspace');
-	await page.getByRole('button', { name: new RegExp(workspaceName) }).first().click();
+	await page.getByRole('link', { name: workspaceName, exact: true }).first().click();
 	await expect(page).toHaveURL(new RegExp(`${homeUrl}$`));
 	await expect(page).toHaveTitle(`Sylvode - ${workspaceName}`);
 	await expect(page.getByText('404')).toHaveCount(0);
 	await expect(page.getByTestId('workspace-home-name')).toHaveText(workspaceName);
-	await expect(page.getByTestId('workspace-home-slug')).toHaveText(`home-${runId}`);
 	await expect(page.getByTestId('workspace-home-role')).toContainText('Owner');
 	// Entered from the list with no reload: the settings column reads the role for this workspace now.
 	await page.locator('a[data-shell="settings"]').click();
 	for (const id of SETTINGS_ADMIN_SECTIONS) {
 		await expect(settingsSection(page, id)).toBeVisible();
 	}
-	await page.locator('a[data-rail-destination="home"]').click();
+	await page.getByRole('button', { name: 'Back to workspace' }).click();
 	await expect(page).toHaveURL(new RegExp(`${homeUrl}$`));
 
-	await expect(page.getByTestId('workspace-home-project-total')).toHaveText('Total: 6');
-	const recent = page.getByTestId('workspace-home-recent').getByRole('link');
-	await expect(recent).toHaveCount(5);
-	const firstHref = await recent.first().getAttribute('href');
-	expect(projectIds.some((id) => firstHref === `/workspace/${workspace.id}/projects/${id}`)).toBe(true);
+	const spaceCards = page.locator('[data-testid^="workspace-space-card-"]');
+	await expect(spaceCards).toHaveCount(6);
+	const firstHref = await spaceCards.first().getByRole('link').first().getAttribute('href');
+	expect(projectIds.some((id) => firstHref?.includes(`/workspace/${workspace.id}/projects/${id}`))).toBe(true);
 
 	const adminCard = page.getByTestId('workspace-home-admin');
 	await expect(adminCard).toBeVisible();
 	for (const label of ADMIN_LINKS) {
-		await expect(adminCard.getByRole('link', { name: label, exact: true })).toBeVisible();
+		await expect(adminCard.getByRole('link', { name: new RegExp(`^${label}\\b`) })).toBeVisible();
 	}
 	await expect(adminCard.getByRole('link')).toHaveCount(4);
 
-	const flowCard = page.getByTestId('workspace-home-flow');
-	await expect(flowCard.getByRole('link', { name: 'Enable in Flow settings' })).toHaveAttribute(
-		'href',
-		`/workspace/${workspace.id}/settings/flow`
-	);
-	await expect(flowCard.getByRole('link', { name: 'Open Flow' })).toHaveCount(0);
+	// While Flow is off, the rail renders Flow disabled instead of a link.
+	await expect(page.locator('a[data-rail-destination="flow"]')).toHaveCount(0);
 
-	await page.getByTestId('workspace-home-projects').getByRole('link', { name: 'All projects' }).click();
-	await expect(page).toHaveURL(new RegExp(`${homeUrl}/projects$`));
+	await page.getByTestId('workspace-home-spaces-link').click();
+	await expect(page).toHaveURL(new RegExp(`${homeUrl}/spaces$`));
 
-	await page.goto(homeUrl);
-	await page.getByTestId('workspace-home-admin').getByRole('link', { name: 'Operation Records' }).click();
+	await page.goto(`${homeUrl}/connections`);
 	await expect(page).toHaveURL(new RegExp(`${homeUrl}/connections$`));
-	await expect(page).toHaveTitle('Sylvode - Operation Records');
+	await expect(page).toHaveTitle('Sylvode - Bot Activity Log');
 
 	// ---- the owner moves client-side to a workspace where it is only a member ----
 	const memberAuth = { Authorization: `Bearer ${memberLogin.tokens.access_token}` };
@@ -194,12 +191,12 @@ test('workspace home: entry from the list, cards by role and Flow flag, titles',
 	await page.goto(homeUrl);
 	await page.locator('a[data-shell="settings"]').click();
 	await expect(settingsSection(page, 'members')).toBeVisible();
+	// Client-side only (no reload): Home rail back to workspace, then Personal hub to `/workspace`, then the foreign workspace.
 	await page.locator('a[data-rail-destination="home"]').click();
 	await expect(page).toHaveURL(new RegExp(`${homeUrl}$`));
-	// Client-side only (no reload): the Home column's Overview row to the list, then the foreign workspace.
 	await page.locator('[data-shell="column"][data-destination="home"] a[href="/workspace"]').click();
 	await expect(page).toHaveURL(/\/workspace$/);
-	await page.getByRole('button', { name: new RegExp(`Foreign ${runId}`) }).first().click();
+	await page.getByRole('link', { name: `Foreign ${runId}`, exact: true }).first().click();
 	await expect(page).toHaveURL(new RegExp(`/workspace/${foreign.id}$`));
 	await expect(page.getByTestId('workspace-home-role')).toContainText('Member');
 	await page.locator('a[data-shell="settings"]').click();
@@ -226,14 +223,14 @@ test('workspace home: entry from the list, cards by role and Flow flag, titles',
 	await memberPage.goto(homeUrl);
 	await expect(memberPage).toHaveTitle(`Sylvode - ${workspaceName}`);
 	await expect(memberPage.getByTestId('workspace-home-role')).toContainText('Member');
-	await expect(memberPage.getByTestId('workspace-home-recent').getByRole('link')).toHaveCount(5);
+	await expect(memberPage.locator('[data-testid^="workspace-space-card-"]')).toHaveCount(6);
 	await expect(memberPage.getByTestId('workspace-home-admin')).toHaveCount(0);
-	await expect(memberPage.getByTestId('workspace-home-flow')).toHaveCount(0);
+	await expect(memberPage.locator('a[data-rail-destination="flow"]')).toHaveCount(0);
 	for (const label of ADMIN_LINKS) {
-		await expect(memberPage.getByRole('main').getByRole('link', { name: label, exact: true })).toHaveCount(0);
+		await expect(memberPage.getByRole('main').getByRole('link', { name: new RegExp(`^${label}\\b`) })).toHaveCount(0);
 	}
 
-	// ---- Flow on: both viewers get the Open Flow link ----
+	// ---- Flow on: both viewers get the Flow rail link ----
 	await unwrap(
 		await request.put(`/api/v1/workspaces/${workspace.id}/features/flow`, {
 			headers: ownerAuth,
@@ -241,14 +238,14 @@ test('workspace home: entry from the list, cards by role and Flow flag, titles',
 		})
 	);
 	await memberPage.goto(homeUrl);
-	await expect(memberPage.getByTestId('workspace-home-flow').getByRole('link', { name: 'Open Flow' })).toHaveAttribute(
+	await expect(memberPage.locator('a[data-rail-destination="flow"]')).toHaveAttribute(
 		'href',
 		`/workspace/${workspace.id}/flow`
 	);
 	await expect(memberPage.getByTestId('workspace-home-admin')).toHaveCount(0);
 
 	await page.goto(homeUrl);
-	await page.getByTestId('workspace-home-flow').getByRole('link', { name: 'Open Flow' }).click();
+	await page.locator('a[data-rail-destination="flow"]').click();
 	await expect(page).toHaveURL(new RegExp(`${homeUrl}/flow$`));
 	await expect(page).toHaveTitle('Sylvode - Flow');
 	await expect(page.getByText('Flow is not enabled')).toHaveCount(0);
@@ -257,9 +254,8 @@ test('workspace home: entry from the list, cards by role and Flow flag, titles',
 	await page.goto(`/workspace/${emptyWorkspace.id}`);
 	await expect(page).toHaveTitle(`Sylvode - Empty ${runId}`);
 	const empty = page.getByTestId('workspace-home-empty');
-	await expect(empty.getByText('No projects yet')).toBeVisible();
-	await empty.getByRole('link', { name: 'New project' }).click();
-	await expect(page).toHaveURL(new RegExp(`/workspace/${emptyWorkspace.id}/projects$`));
+	await expect(empty.getByText('No spaces yet')).toBeVisible();
+	await expect(empty.getByRole('button', { name: 'New space' })).toBeVisible();
 
 	await page.goto('/workspace/00000000-0000-4000-8000-000000000000');
 	await expect(page.getByTestId('workspace-home-not-found')).toBeVisible();

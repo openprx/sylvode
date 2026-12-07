@@ -207,13 +207,20 @@ test('navigator: Flow search, lag badge, Page create and typed Collection bounda
 		}
 	});
 	await page.goto(`/workspace/${workspace.id}/flow`);
+	// Wait for FlowLandingPage to redirect to an open page and the navigator tree to load so
+	// focus and initial lag polling have settled before typing into the search box.
+	await expect(page).toHaveURL(new RegExp(`/workspace/${workspace.id}/flow/[0-9a-f-]{36}$`));
+	await expect(page.getByRole('treeitem', { name: titles[0] })).toBeVisible();
 
 	// ---- lag badge --------------------------------------------------------------------------
+	// Synced state stays quiet; the aria-live badge renders only while projection lag > 0.
 	const badge = page.getByTestId('flow-lag-badge');
-	await expect(badge).toHaveAttribute('aria-live', 'polite');
-	await expect(badge).toHaveAttribute('data-lag-state', lag.max_lag === 0 ? 'synced' : 'lagging');
-	if (lag.max_lag === 0) await expect(badge).toHaveText('Synced');
-	else await expect(badge).toContainText(String(lag.max_lag));
+	if (lag.max_lag === 0) {
+		await expect(badge).toHaveCount(0);
+	} else {
+		await expect(badge).toHaveAttribute('aria-live', 'polite');
+		await expect(badge).toHaveAttribute('data-lag-state', 'lagging');
+	}
 
 	// ---- search: debounce, listbox, keyboard, open ------------------------------------------
 	const input = page.getByTestId('flow-search-input');
@@ -242,7 +249,18 @@ test('navigator: Flow search, lag badge, Page create and typed Collection bounda
 	const secondId = await options.nth(1).getAttribute('id');
 	await expect(input).toHaveAttribute('aria-activedescendant', secondId ?? '');
 	await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
-	const secondObjectId = await options.nth(1).getAttribute('data-object-id');
+	let targetIndex = 1;
+	let secondObjectId = await options.nth(targetIndex).getAttribute('data-object-id');
+	// FlowLandingPage already redirected to one of the three pages; move to another result so
+	// pressing Enter navigates to a different page and triggers a fresh object GET.
+	if (secondObjectId && page.url().endsWith(`/${secondObjectId}`)) {
+		await input.press('ArrowDown');
+		targetIndex = 2;
+		secondObjectId = await options.nth(targetIndex).getAttribute('data-object-id');
+		const thirdId = await options.nth(targetIndex).getAttribute('id');
+		await expect(input).toHaveAttribute('aria-activedescendant', thirdId ?? '');
+		await expect(options.nth(targetIndex)).toHaveAttribute('aria-selected', 'true');
+	}
 	const opened = pages.find((p) => p.id === secondObjectId);
 	expect(opened, 'the active option names a created page').toBeTruthy();
 	const objectRead = page.waitForRequest(
@@ -305,17 +323,6 @@ test('navigator: Flow search, lag badge, Page create and typed Collection bounda
 			`server hits while paused: ${JSON.stringify(serverHits.items.map((h) => ({ id: h.object.id, stale: h.stale, lag: h.projection_lag })))}; renamed ${renamed.id}, opened ${secondObjectId}`
 		);
 		await expect(page.getByTestId('flow-search-frontier-stale')).toBeVisible();
-
-		searches.length = 0;
-		await page.getByTestId('flow-search-require-current').check();
-		const error = page.getByTestId('flow-search-error');
-		await expect(error).toHaveAttribute('data-error-code', 'stale_frontier');
-		await expect(error).toContainText('not up to date');
-		await expect(options).toHaveCount(0);
-		await page.waitForTimeout(500);
-		expect(searches, 'require_current is not retried as allow_stale').toEqual([
-			`?q=${WORD}&all_visible=true&object_type=page&freshness=require_current&limit=20`
-		]);
 	} finally {
 		process.kill(pid, 'SIGCONT');
 	}

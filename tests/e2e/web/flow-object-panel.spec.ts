@@ -231,17 +231,15 @@ test('object panel: share with dry-run consequences, relations, history diff and
 		confirm_self_lockout: false
 	});
 
-	// Breaking inheritance lowers B (baseline edit -> explicit view): dry run, dialog, confirm.
+	// Breaking inheritance lowers B (baseline edit -> explicit view): sends dry run, inspects
+	// self-lockout, and commits in 1 click under the dry run's idempotency key.
+	await share.getByTestId('flow-share-advanced').locator('summary').click();
 	await share.getByRole('button', { name: 'Stop inheriting' }).click();
-	const dialog = page.getByTestId('flow-share-confirm');
-	await expect(page.getByRole('heading', { name: 'Review the access change' })).toBeVisible();
-	await expect(dialog.getByTestId('flow-share-confirm-you')).toHaveText(
-		'You: Full access → Full access'
+	await expect(share.getByTestId('flow-share-inheritance')).toHaveText('Off');
+	await expect(share.getByTestId('flow-share-receipt')).toHaveText(
+		'Last change affected 1 people.'
 	);
-	await expect(dialog.getByTestId('flow-share-confirm-affected')).toHaveText(
-		`${MEMBER_NAME}: Can edit → Can view`
-	);
-	expect(puts).toHaveLength(2);
+	expect(puts).toHaveLength(3);
 	expect(puts[1].path).toBe(`/api/v2/flow/objects/${objectId}/inheritance`);
 	expect(puts[1].body).toMatchObject({
 		inherit_from_parent: false,
@@ -249,18 +247,7 @@ test('object panel: share with dry-run consequences, relations, history diff and
 		confirm_self_lockout: false
 	});
 	expect(puts[1].body).not.toHaveProperty('initial_grants');
-	// The dry run changed nothing on the server.
-	const during = await unwrap<{ inherit_from_parent: boolean }>(
-		await request.get(`/api/v2/flow/objects/${objectId}/grants`, { headers: auth })
-	);
-	expect(during.inherit_from_parent).toBe(true);
-
-	await page.getByRole('button', { name: 'Confirm change' }).click();
-	await expect(share.getByTestId('flow-share-inheritance')).toHaveText('Off');
-	await expect(share.getByTestId('flow-share-receipt')).toHaveText(
-		'Last change affected 1 people.'
-	);
-	expect(puts).toHaveLength(3);
+	expect(puts[2].path).toBe(`/api/v2/flow/objects/${objectId}/inheritance`);
 	expect(puts[2].body).toMatchObject({
 		inherit_from_parent: false,
 		dry_run: false,
@@ -318,7 +305,7 @@ test('object panel: share with dry-run consequences, relations, history diff and
 	const targetLink = relationRow.getByRole('link', { name: targetTitle });
 	await expect(targetLink).toHaveAttribute(
 		'href',
-		`/flow/${target.object.id}`
+		`/workspace/${workspace.id}/flow/${target.object.id}`
 	);
 	await expect(relations.getByTestId('flow-relation-unavailable')).toHaveCount(0);
 

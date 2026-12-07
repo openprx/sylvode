@@ -218,7 +218,7 @@ test("ordinary global user creates, reopens, searches and exports personal Flow 
     ).toHaveValue(`Personal page ${run}`);
     await expect(page.getByTestId("flow-sync-indicator")).toHaveAttribute(
       "data-state",
-      "local",
+      "synced",
     );
     await expect(page.getByTestId("flow-sync-indicator")).toHaveAttribute(
       "data-pending",
