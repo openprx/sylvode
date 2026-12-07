@@ -606,18 +606,23 @@ pub fn extract_actor(stored: &Value) -> Value {
     let Some(actor) = stored.get("actor").and_then(Value::as_object) else {
         return Value::Null;
     };
-    let mut out = Map::new();
-    if let Some(id) = actor.get("id") {
-        out.insert("id".to_owned(), id.clone());
-    }
-    if let Some(name) = actor.get("name") {
-        out.insert("name".to_owned(), name.clone());
-    }
-    if out.is_empty() {
-        Value::Null
-    } else {
-        Value::Object(out)
-    }
+    let Some(id) = actor
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Value::Null;
+    };
+    let Some(name) = actor
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Value::Null;
+    };
+    json!({"id": id, "name": name})
 }
 
 fn action_target_id(kind: EventKind, subject: &Value) -> Option<Uuid> {
@@ -1324,6 +1329,29 @@ mod tests {
             "DE89-CHANGE-LEAK",
         ] {
             assert!(!rendered.contains(leaked), "secret `{leaked}` leaked in {rendered}");
+        }
+    }
+
+    #[test]
+    fn extract_actor_requires_non_empty_string_id_and_name() {
+        assert_eq!(
+            extract_actor(&json!({"actor": {"id": " u1 ", "name": " Alice ", "email": "alice@example.test"}})),
+            json!({"id": "u1", "name": "Alice"})
+        );
+        for incomplete in [
+            json!({"actor": {"id": "u1"}}),
+            json!({"actor": {"name": "Alice"}}),
+            json!({"actor": {"id": "", "name": "Alice"}}),
+            json!({"actor": {"id": "u1", "name": "   "}}),
+            json!({"actor": {"id": 123, "name": "Alice"}}),
+            json!({"actor": null}),
+            json!({}),
+        ] {
+            assert_eq!(
+                extract_actor(&incomplete),
+                Value::Null,
+                "incomplete actor must collapse to null: {incomplete}"
+            );
         }
     }
 }
