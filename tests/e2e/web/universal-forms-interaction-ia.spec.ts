@@ -4,6 +4,7 @@ import {
   createForm,
   formField,
   formsPath as formsUrl,
+  openFormMode,
   provisionFormsProject,
   runToken,
   schemaV2,
@@ -76,7 +77,7 @@ test.describe("Universal forms / interaction IA", () => {
     page,
   }, testInfo) => {
     await expect(page.locator("[data-form-data-list-toolbar]")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "记录列表" })).toBeVisible();
+    await expect(page.locator("[data-record-list-panel]")).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "数据表：Code Task" }),
     ).toHaveCount(0);
@@ -86,14 +87,17 @@ test.describe("Universal forms / interaction IA", () => {
       0,
     );
 
-    await page.getByRole("button", { name: "新增", exact: true }).click();
+    await page
+      .locator("[data-form-data-list-toolbar]")
+      .getByRole("button", { name: "新增", exact: true })
+      .click();
     const drawer = page.locator("[data-record-editor-drawer]");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("heading", { name: "新建记录" })).toBeVisible();
     await drawer.getByRole("button", { name: "取消" }).click();
     await expect(drawer).toHaveCount(0);
 
-    await page.getByRole("button", { name: "字段设计" }).click();
+    await openFormMode(page, "design");
     await expect(page.locator("[data-form-config-workbench]")).toBeVisible();
     await expect(page.getByRole("button", { name: "录入数据" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "记录详情" })).toHaveCount(0);
@@ -108,7 +112,7 @@ test.describe("Universal forms / interaction IA", () => {
   }, testInfo) => {
     // Exercise the three-column desktop workbench with room for the current shell sidebar.
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole("button", { name: "字段设计" }).click();
+    await openFormMode(page, "design");
 
     const workbench = page.locator('[data-form-mode="field-design"]');
     await expect(workbench).toBeVisible();
@@ -202,11 +206,18 @@ test.describe("Universal forms / interaction IA", () => {
   test("field inspector keeps advanced properties collapsed until requested", async ({
     page,
   }, testInfo) => {
-    await page.getByRole("button", { name: "字段设计" }).click();
+    await openFormMode(page, "design");
 
     const workbench = page.locator('[data-form-mode="field-design"]');
     await expect(workbench).toBeVisible();
     await expect(workbench.getByText("字段名称")).toBeVisible();
+    await expect(
+      workbench.locator("[data-field-inspector-advanced-key]"),
+    ).toBeVisible();
+    await expect(workbench.getByText("字段标识")).toBeHidden();
+    await workbench
+      .locator("[data-field-inspector-advanced-key] summary")
+      .click();
     await expect(workbench.getByText("字段标识")).toBeVisible();
     await expect(
       workbench.locator('[data-field-inspector-section="input-behavior"]'),
@@ -215,7 +226,12 @@ test.describe("Universal forms / interaction IA", () => {
       workbench.locator('[data-field-inspector-section="validation"]'),
     ).toBeVisible();
     await expect(workbench.getByText("占位提示")).toBeHidden();
-    await expect(workbench.getByText("正则")).toBeHidden();
+    await expect(
+      workbench.locator('[data-field-inspector-section="validation"]'),
+    ).not.toHaveAttribute("open", "");
+    await expect(
+      workbench.getByText("正则格式", { exact: true }),
+    ).toBeHidden();
     await expect(
       workbench.locator('[data-field-safety="selected"]'),
     ).toBeVisible();
@@ -230,7 +246,7 @@ test.describe("Universal forms / interaction IA", () => {
   test("detail layout is a separate mode with its own builders", async ({
     page,
   }, testInfo) => {
-    await page.getByRole("button", { name: "详情布局" }).click();
+    await openFormMode(page, "layout");
 
     const workbench = page.locator('[data-form-mode="detail-layout"]');
     await expect(workbench).toBeVisible();
@@ -264,7 +280,7 @@ test.describe("Universal forms / interaction IA", () => {
   test("permissions has a dedicated mode instead of living under automation", async ({
     page,
   }, testInfo) => {
-    await page.getByRole("button", { name: "权限" }).click();
+    await openFormMode(page, "permissions");
 
     const workbench = page.locator('[data-form-mode="permissions"]');
     await expect(workbench).toBeVisible();
@@ -284,15 +300,19 @@ test.describe("Universal forms / interaction IA", () => {
   test("import export has a dedicated mode outside the data-entry first screen", async ({
     page,
   }, testInfo) => {
-    await page.getByRole("button", { name: "导入导出" }).click();
+    await openFormMode(page, "importExport");
 
     const workbench = page.locator('[data-form-mode="import-export"]');
     await expect(workbench).toBeVisible();
     await expect(page.getByText("这里处理 Code Task 的记录导入")).toBeVisible();
-    await expect(page.getByRole("button", { name: "导入记录" })).toBeVisible();
-    await expect(page.getByText("下载导入模板")).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "导出当前视图", exact: true }),
+      workbench.locator("[data-import-open-wizard]"),
+    ).toBeVisible();
+    await expect(
+      workbench.locator("[data-import-template-export]"),
+    ).toBeVisible();
+    await expect(
+      workbench.locator("[data-export-download-action]"),
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "新建记录" })).toHaveCount(
       0,
@@ -329,8 +349,8 @@ test.describe("Universal forms / interaction IA", () => {
   test("import records uses a source mapping preview commit wizard", async ({
     page,
   }, testInfo) => {
-    await page.getByRole("button", { name: "导入导出" }).click();
-    await page.getByRole("button", { name: "导入记录" }).click();
+    await openFormMode(page, "importExport");
+    await page.locator("[data-import-open-wizard]").click();
 
     const wizard = page.locator("[data-import-wizard]");
     await expect(wizard).toBeVisible();
@@ -347,6 +367,7 @@ test.describe("Universal forms / interaction IA", () => {
     ).toHaveCount(0);
     await attachScreenshot(page, testInfo, "import-wizard-source-desktop");
 
+    await page.locator("[data-import-paste-disclosure] summary").click();
     await page
       .locator("#form-import-text")
       .fill("Title,Repository,CI status\nqa-wizard,repo,open\n");
@@ -371,7 +392,7 @@ test.describe("Universal forms / interaction IA", () => {
   }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(formsPath());
-    await page.getByRole("button", { name: "字段设计" }).click();
+    await openFormMode(page, "design");
 
     const workbench = page.locator('[data-form-mode="field-design"]');
     await expect(workbench).toBeVisible();
@@ -463,8 +484,8 @@ test.describe("Universal forms / project type entry", () => {
     expect(formBody.code).toBe(0);
 
     try {
-      await page.goto(`/workspace/${entry.workspaceId}/projects`);
-      await page.getByRole("button", { name: project.name, exact: true }).click();
+      await page.goto(`/workspace`);
+      await page.getByRole("button", { name: new RegExp(project.name) }).click();
       await expect(page).toHaveURL(
         new RegExp(`/workspace/${entry.workspaceId}/projects/${project.id}/forms$`),
       );

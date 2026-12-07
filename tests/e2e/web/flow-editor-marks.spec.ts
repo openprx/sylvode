@@ -211,6 +211,10 @@ test("navigator follows the list cursor past the first page", async ({
         return;
       }
       const url = new URL(route.request().url());
+      if (url.searchParams.get("object_type") !== "page") {
+        await route.continue();
+        return;
+      }
       const cursor = url.searchParams.get("cursor");
       requestedCursors.push(cursor);
       if (cursor === "e2e-page-2") {

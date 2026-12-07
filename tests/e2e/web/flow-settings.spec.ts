@@ -109,9 +109,9 @@ test('owner toggles Flow and its baseline; a member gets the forbidden-safe stat
 	const page = await ownerContext.newPage();
 	await signInAs(page, ownerLogin);
 
-	// Entry card on the workspace settings page leads here.
+	// Settings column on the workspace settings page leads here.
 	await page.goto(`/workspace/${workspace.id}/settings`);
-	await page.getByRole('button', { name: 'Open Flow settings' }).click();
+	await page.locator('[data-shell="settings-column"] a[data-settings-section="flow"]').click();
 	await expect(page).toHaveURL(new RegExp(`${settingsUrl}$`));
 	await expect(page).toHaveTitle('Sylvode - Flow Settings');
 
@@ -195,7 +195,9 @@ test('owner toggles Flow and its baseline; a member gets the forbidden-safe stat
 	).toHaveCount(0);
 
 	await memberPage.goto(`/workspace/${workspace.id}/settings`);
-	await expect(memberPage.getByRole('button', { name: 'Open Flow settings' })).toHaveCount(0);
+	await expect(
+		memberPage.locator('[data-shell="settings-column"] a[data-settings-section="flow"]')
+	).toHaveCount(0);
 
 	await memberPage.goto(settingsUrl);
 	await expect(memberPage.getByTestId('flow-settings-forbidden')).toBeVisible();

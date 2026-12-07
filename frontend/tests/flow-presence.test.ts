@@ -404,6 +404,48 @@ await suite.checkAsync(
 	}
 );
 
+suite.check(
+	'editor-adapter invalidates reverseIdMap and refreshes presence decorations on LoroSyncPlugin sync updates',
+	() => {
+		const source = readFileSync(
+			new URL('../src/lib/flow/editor-adapter.ts', import.meta.url),
+			'utf8'
+		);
+		const writingStart = source.indexOf('private buildWritingPlugin(');
+		const writingEnd = source.indexOf('props: {', writingStart);
+		const writingSection = source.slice(writingStart, writingEnd);
+		assert(
+			writingSection.includes('this.reverseMappingDoc = null;') &&
+				writingSection.includes('this.reverseMappingSource = null;'),
+			'buildWritingPlugin clears cached reverseMapping when LoroSyncPlugin mutates mapping in place'
+		);
+		const presenceStart = source.indexOf('private buildPresencePlugin(');
+		const presenceSection = source.slice(presenceStart, writingStart);
+		assert(
+			presenceSection.includes('tr.docChanged || syncChanged'),
+			'buildPresencePlugin recomputes peer carets on LoroSyncPlugin sync transactions'
+		);
+	}
+);
+
+suite.check('FlowCanvas teardown uses mountedDoc instead of live doc prop getter', () => {
+	const source = readFileSync(
+		new URL('../src/lib/components/flow/FlowCanvas.svelte', import.meta.url),
+		'utf8'
+	);
+	const destroyStart = source.indexOf('onDestroy(() => {');
+	const destroyEnd = source.indexOf('});', destroyStart);
+	const destroyBody = source.slice(destroyStart, destroyEnd);
+	assert(
+		destroyBody.includes('rememberEditorSelection(mountedDoc, saved)'),
+		'onDestroy uses captured mountedDoc rather than live doc prop getter'
+	);
+	assert(
+		!destroyBody.includes('rememberEditorSelection(doc,'),
+		'onDestroy never evaluates live doc prop getter after parent entry clears'
+	);
+});
+
 restore();
 
 export const result = suite.result();

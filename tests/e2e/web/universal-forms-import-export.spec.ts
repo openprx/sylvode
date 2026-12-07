@@ -4,6 +4,7 @@ import {
 	createForm,
 	formField,
 	formsPath,
+	openFormMode,
 	provisionFormsProject,
 	runToken,
 	schemaV2,
@@ -59,14 +60,15 @@ test.describe('Universal forms / import export', () => {
 
 		try {
 			await page.goto(formsPath(world, form.id));
-			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
+			await expect(page.locator('[data-form-data-list-toolbar]')).toBeVisible();
+			await expect(page.locator('[data-record-list-panel]')).toBeVisible();
 			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
 			await expect(page.locator('[data-view-switcher]')).toContainText('全部记录');
-			await page.getByRole('button', { name: '导入导出' }).click();
+			await openFormMode(page, 'importExport');
 			const importExport = page.locator('[data-form-mode="import-export"]');
 			await expect(importExport).toBeVisible();
 
-			await importExport.getByRole('button', { name: '导入记录', exact: true }).click();
+			await importExport.locator('[data-import-open-wizard]').click();
 			const dialog = page.getByRole('dialog', {
 				name: '导入记录',
 				exact: true
@@ -75,6 +77,7 @@ test.describe('Universal forms / import export', () => {
 			await expect(dialog.getByRole('heading', { name: '导入记录', exact: true })).toBeVisible();
 			await expect(wizard).toHaveAttribute('data-import-wizard-step', 'source');
 			await expect(wizard.locator('[data-import-wizard-panel="source"]')).toBeVisible();
+			await dialog.locator('[data-import-paste-disclosure] summary').click();
 			await dialog.locator('#form-import-text').fill(`Title,repo,status\n${repo},${repo},open\n`);
 			await dialog.getByRole('button', { name: '下一步', exact: true }).click();
 			await expect(wizard).toHaveAttribute('data-import-wizard-step', 'mapping');
@@ -111,12 +114,10 @@ test.describe('Universal forms / import export', () => {
 			expect(importedRecord).toBeTruthy();
 			importedRecordId = importedRecord?.id ?? null;
 
-			await page.getByRole('button', { name: '导入导出' }).click();
+			await openFormMode(page, 'importExport');
 			await expect(importExport).toBeVisible();
-			const exportJson = importExport.getByRole('button', {
-				name: '导出当前视图 JSON',
-				exact: true
-			});
+			await importExport.locator('[data-export-format-option="json"]').click();
+			const exportJson = importExport.locator('[data-export-download-action]');
 			await expect(exportJson).toBeEnabled();
 			const [download] = await Promise.all([
 				page.waitForEvent('download', { timeout: 10_000 }),
@@ -141,7 +142,6 @@ test.describe('Universal forms / import export', () => {
 					}),
 				exportJson.click()
 			]);
-			await expect(exportJson).toHaveAttribute('data-current-view-json-record-count', '1');
 			expect(download.suggestedFilename()).toContain(form.key);
 			const downloadPath = await download.path();
 			expect(downloadPath).toBeTruthy();
