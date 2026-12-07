@@ -193,7 +193,7 @@ async fn running_the_file_again_changes_nothing() {
         vec![],
     )
     .await;
-    let (_, trigger_oid_before) = trigger_identity(db).await;
+    let (count_before, trigger_oid_before) = trigger_identity(db).await;
 
     scratch.apply_oauth_migration().await.expect("a second run succeeds");
     scratch.apply_oauth_migration().await.expect("a third run succeeds");
@@ -206,7 +206,8 @@ async fn running_the_file_again_changes_nothing() {
     );
     assert_eq!(count(db, "SELECT count(*) AS n FROM oauth_clients", vec![]).await, 1);
     let (count_after, trigger_oid_after) = trigger_identity(db).await;
-    assert_eq!(count_after, 4, "no trigger is added twice");
+    assert_eq!(count_after, count_before, "no trigger is added twice");
+    assert_eq!(count_after, 6, "four 0109 outbox triggers plus two 0190 draft triggers");
     assert_eq!(
         trigger_oid_before, trigger_oid_after,
         "an existing trigger is not dropped and recreated"
