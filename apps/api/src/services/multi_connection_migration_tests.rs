@@ -22,6 +22,9 @@ const DROP_TMUX_INDEX: &str = include_str!("../../../../migrations/0131_drop_one
 const DROP_APPROVAL_GATE: &str = "ALTER TABLE project_bot_connections DROP COLUMN IF EXISTS approval_gate;";
 /// The later migration that widens CLI and tmux checks to opencode and agy; the final shape includes it.
 const TMUX_OPENCODE_AGY: &str = include_str!("../../../../migrations/0181_tmux_cli_opencode_agy.sql");
+/// The later migration that replaces the fixed CLI/tmux checks with a slug regex (`pbc_cli_check`)
+/// and drops `pbc_tmux_cli_check`; the final shape reflects it.
+const CLI_EXTENSIBLE: &str = include_str!("../../../../migrations/0185_cli_catalog_extensible.sql");
 
 /// The tables as 0110 and 0112 created them before several connections per project.
 const EARLIER_SHAPE: &str = "
@@ -100,13 +103,20 @@ async fn a_new_database_has_the_final_shape_and_the_migration_changes_nothing() 
         db.execute_unprepared(DROP_APPROVAL_GATE)
             .await
             .unwrap_or_else(|err| panic!("run {run} of 0180 on a new database: {err}"));
+        db.execute_unprepared(CLI_EXTENSIBLE)
+            .await
+            .unwrap_or_else(|err| panic!("run {run} of 0185 on a new database: {err}"));
         assert_eq!(shape(db).await, before, "run {run} changes nothing");
     }
     assert!(
         !before.contains("pbc_one_tmux_per_cli"),
         "the one-tmux-per-CLI index is gone: {before}"
     );
-    for needle in ["pbc_tmux_cli_check", "PRIMARY KEY (project_id, bot_id)"] {
+    assert!(
+        !before.contains("pbc_tmux_cli_check"),
+        "the legacy fixed tmux CLI check is dropped by 0185: {before}"
+    );
+    for needle in ["pbc_cli_check", "PRIMARY KEY (project_id, bot_id)"] {
         assert!(before.contains(needle), "{needle} missing from {before}");
     }
     scratch.drop_self().await;
@@ -168,6 +178,9 @@ async fn a_database_at_0113_is_brought_forward_and_a_second_run_changes_nothing(
         db.execute_unprepared(TMUX_OPENCODE_AGY)
             .await
             .unwrap_or_else(|err| panic!("run {run} of 0181 after 0180: {err}"));
+        db.execute_unprepared(CLI_EXTENSIBLE)
+            .await
+            .unwrap_or_else(|err| panic!("run {run} of 0185 after 0181: {err}"));
         assert_eq!(shape(db).await, final_shape, "run {run} ends in the final shape");
         assert!(!relation_present(db, "project_execution_settings").await);
     }

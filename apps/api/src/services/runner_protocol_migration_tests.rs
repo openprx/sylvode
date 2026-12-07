@@ -159,9 +159,14 @@ async fn execution_settings_are_validated_by_the_database() {
         );
     }
 
+    let long_cli = "a".repeat(33);
+    assert_eq!(long_cli.len(), 33);
     for (column, value) in [
         ("channel", "x"),
-        ("cli", "x"),
+        ("cli", ""),
+        ("cli", "Upper"),
+        ("cli", "bad cli!"),
+        ("cli", long_cli.as_str()),
         ("on_complete_state", "state:Bad"),
         ("on_complete_state", "state:"),
     ] {
@@ -172,7 +177,9 @@ async fn execution_settings_are_validated_by_the_database() {
     }
     for (column, value) in [
         ("channel", "headless"),
+        ("cli", "claude"),
         ("cli", "codex"),
+        ("cli", "prx"),
         ("on_complete_state", "state:done"),
         ("on_complete_state", "none"),
     ] {
