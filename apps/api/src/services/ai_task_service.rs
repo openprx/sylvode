@@ -578,15 +578,16 @@ pub enum DispatchOutcome {
 struct ActingTask {
     id: Uuid,
     chain_root_id: Uuid,
+    chain_parent_id: Option<Uuid>,
     chain_depth: i32,
 }
 
 /// The chain parent of `input`.
 ///
 /// With no `cause`, this is the actor's deepest active task. With a `cause`, that ended task stays
-/// in the same ordering (`chain_depth`, then `started_at`, then `id`), so an equal-depth tie is
-/// the same row the in-transaction selection would have returned. An inbound alert and a caller
-/// with no actor start a chain.
+/// in the same depth ordering, breaking equal-depth ties in favor of `cause` so a sibling active
+/// task at the same depth cannot hijack the reply's chain. An inbound alert and a caller with no
+/// actor start a chain.
 async fn chain_parent<C: ConnectionTrait>(
     db: &C,
     input: &CreateAiTaskInput,
@@ -604,12 +605,12 @@ async fn chain_parent<C: ConnectionTrait>(
     Ok(ActingTask::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
-            "SELECT t.id, COALESCE(t.chain_root_id, t.id) AS chain_root_id, t.chain_depth \
+            "SELECT t.id, COALESCE(t.chain_root_id, t.id) AS chain_root_id, t.chain_parent_id, t.chain_depth \
              FROM ai_tasks t \
              INNER JOIN users u ON u.id = t.ai_participant_id AND u.entity_type = 'bot' \
              WHERE t.ai_participant_id = $1 \
                AND (t.status IN {ACTIVE_TASK_STATUSES_SQL} OR t.id = $2) \
-             ORDER BY t.chain_depth DESC, t.started_at DESC NULLS LAST, t.id \
+             ORDER BY t.chain_depth DESC, (t.id = $2) DESC, t.started_at DESC NULLS LAST, t.id \
              LIMIT 1"
         ),
         vec![actor_id.into(), cause_id.into()],
@@ -636,7 +637,7 @@ async fn acting_task<C: ConnectionTrait>(db: &C, input: &CreateAiTaskInput) -> R
     Ok(ActingTask::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         format!(
-            "SELECT t.id, COALESCE(t.chain_root_id, t.id) AS chain_root_id, t.chain_depth \
+            "SELECT t.id, COALESCE(t.chain_root_id, t.id) AS chain_root_id, t.chain_parent_id, t.chain_depth \
              FROM ai_tasks t \
              INNER JOIN users u ON u.id = t.ai_participant_id AND u.entity_type = 'bot' \
              WHERE t.ai_participant_id = $1 AND t.status IN {ACTIVE_TASK_STATUSES_SQL} \
@@ -660,12 +661,64 @@ fn work_item_of(reference_type: Option<&str>, reference_id: Option<Uuid>, payloa
         .and_then(|raw| Uuid::parse_str(raw).ok())
 }
 
+/// True when `target_bot_id` is the direct requester of `parent` (the bot of `requester_task_id`)
+/// and no bot has already appeared more than once in this chain for `item`.
+///
+/// Allows a single `A -> B -> A` completion/failure reply so a bot's answer reaches the bot that
+/// requested it, while blocking any further bounce (`A -> B -> A -> B`) or fan-out amplification.
+async fn is_direct_requester_first_return<C: ConnectionTrait>(
+    db: &C,
+    chain_root_id: Uuid,
+    requester_task_id: Uuid,
+    target_bot_id: Uuid,
+    item: Uuid,
+) -> Result<bool, ApiError> {
+    #[derive(FromQueryResult)]
+    struct AllowedRow {
+        allowed: bool,
+    }
+    let row = AllowedRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        r"
+            SELECT
+                EXISTS (
+                    SELECT 1
+                    FROM ai_tasks
+                    WHERE id = $2
+                      AND ai_participant_id = $3
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM ai_tasks
+                    WHERE COALESCE(chain_root_id, id) = $1
+                      AND COALESCE(
+                            CASE WHEN reference_type = 'work_item' THEN reference_id::text END,
+                            payload ->> 'issue_id'
+                          ) = $4
+                      AND NOT (status IN ('failed', 'cancelled') AND acknowledged_at IS NULL)
+                    GROUP BY ai_participant_id
+                    HAVING COUNT(*) > 1
+                ) AS allowed
+        ",
+        vec![
+            chain_root_id.into(),
+            requester_task_id.into(),
+            target_bot_id.into(),
+            item.to_string().into(),
+        ],
+    ))
+    .one(db)
+    .await?;
+    Ok(row.is_some_and(|r| r.allowed))
+}
+
 /// The refusal for a task `depth` hops deep for `input`, if the chain rules refuse it.
 async fn chain_refusal<C: ConnectionTrait>(
     db: &C,
     input: &CreateAiTaskInput,
     parent: &ActingTask,
     depth: i32,
+    cause: Option<Uuid>,
 ) -> Result<Option<ChainRefusal>, ApiError> {
     let max = i32::try_from(crate::config::runtime().ai_tasks.max_chain_depth).unwrap_or(i32::MAX);
     if depth > max {
@@ -697,7 +750,23 @@ async fn chain_refusal<C: ConnectionTrait>(
         ))
         .await?
         .is_some();
-    Ok(repeated.then_some(ChainRefusal::SameBotInChain))
+    if !repeated {
+        return Ok(None);
+    }
+    if cause == Some(parent.id)
+        && let Some(requester_task_id) = parent.chain_parent_id
+        && is_direct_requester_first_return(
+            db,
+            parent.chain_root_id,
+            requester_task_id,
+            input.ai_participant_id,
+            item,
+        )
+        .await?
+    {
+        return Ok(None);
+    }
+    Ok(Some(ChainRefusal::SameBotInChain))
 }
 
 /// Records a refusal: a business event, and an event on the task whose action was refused (the
@@ -816,7 +885,7 @@ async fn dispatch_in_chain<C: ConnectionTrait>(
     let (chain_root_id, chain_parent_id, chain_depth) = match &parent {
         Some(parent) => {
             let depth = parent.chain_depth.saturating_add(1);
-            if let Some(refusal) = chain_refusal(db, &input, parent, depth).await? {
+            if let Some(refusal) = chain_refusal(db, &input, parent, depth, cause).await? {
                 record_chain_refusal(db, &input, parent, refusal, depth).await?;
                 return Ok(DispatchOutcome::ChainRefused(refusal));
             }

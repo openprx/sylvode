@@ -23,7 +23,7 @@ use crate::{
     middleware::bot_auth::{BotAuthContext, require_workspace_access},
     response::{ApiResponse, PaginatedData},
     services::{
-        ai_task_reply_mentions::{self, MentionDispatch},
+        ai_task_reply_mentions::{self, MentionDispatch, MentionTaskDispatch},
         comments::insert_comment,
         issue_view::identifier,
         issues::{IssueRef, write_activity},
@@ -48,6 +48,8 @@ pub struct CommentResponse {
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mention_tasks: Vec<MentionTaskDispatch>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -275,6 +277,7 @@ pub async fn create_comment(
         created_at: now.to_rfc3339(),
         updated_at: now.to_rfc3339(),
         warnings: dispatched.warnings,
+        mention_tasks: dispatched.mention_tasks,
     })
     .into_response())
 }
@@ -415,6 +418,7 @@ pub async fn list_comments(
             created_at: c.created_at.to_rfc3339(),
             updated_at: c.updated_at.to_rfc3339(),
             warnings: Vec::new(),
+            mention_tasks: Vec::new(),
         })
         .collect();
 
@@ -670,6 +674,7 @@ pub async fn update_comment(
         created_at: updated.created_at.to_rfc3339(),
         updated_at: updated.updated_at.to_rfc3339(),
         warnings: Vec::new(),
+        mention_tasks: Vec::new(),
     }))
 }
 
