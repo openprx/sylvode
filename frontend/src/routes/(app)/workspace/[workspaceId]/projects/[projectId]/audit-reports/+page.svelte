@@ -193,7 +193,7 @@
 				<button
 					type="button"
 					onclick={() => goPage(pageNum + 1)}
-					disabled={totalPages > 0 && pageNum >= totalPages}
+					disabled={totalPages === 0 || pageNum >= totalPages}
 					class="rounded border border-fg px-3 py-1.5 text-meta hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 				>
 					{$t('governance.nextPage')}

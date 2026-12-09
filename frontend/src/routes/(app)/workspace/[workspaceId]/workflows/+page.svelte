@@ -46,8 +46,17 @@
 		is_terminal: false
 	});
 	let savingState = $state(false);
+	let stateKeyTouched = $state(false);
 	let draggingStateId = $state<string | null>(null);
 	let dropTargetIdx = $state<number | null>(null);
+
+	function slugifyStateKey(name: string): string {
+		return name
+			.trim()
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '_')
+			.replace(/^_+|_+$/g, '');
+	}
 
 	onMount(async () => {
 		await loadWorkflows();
@@ -169,6 +178,7 @@
 	function openAddStateForm() {
 		stateErrors.clear();
 		editingState = null;
+		stateKeyTouched = false;
 		stateForm = {
 			key: '',
 			display_name: '',
@@ -183,6 +193,7 @@
 	function openEditStateForm(state: WorkflowStateResponse) {
 		stateErrors.clear();
 		editingState = state;
+		stateKeyTouched = true;
 		stateForm = {
 			key: state.key,
 			display_name: state.display_name,
@@ -280,6 +291,7 @@
 	}
 
 	function handleDragStart(stateId: string) {
+		if (statesReadOnly) return;
 		draggingStateId = stateId;
 	}
 
@@ -289,19 +301,25 @@
 	}
 
 	function handleDragOver(e: DragEvent) {
+		if (statesReadOnly) return;
 		e.preventDefault();
 	}
 
 	function handleDragEnter(idx: number) {
+		if (statesReadOnly) return;
 		dropTargetIdx = idx;
 	}
 
-	function handleDrop(e: DragEvent, targetIdx: number) {
+	async function handleDrop(e: DragEvent, targetIdx: number) {
 		e.preventDefault();
-		if (!draggingStateId || !managingWorkflow) return;
+		if (statesReadOnly || !draggingStateId || !managingWorkflow) {
+			draggingStateId = null;
+			dropTargetIdx = null;
+			return;
+		}
 		const states = [...managingWorkflow.states];
 		const fromIdx = states.findIndex((s) => s.id === draggingStateId);
-		if (fromIdx === targetIdx) {
+		if (fromIdx < 0 || fromIdx === targetIdx) {
 			draggingStateId = null;
 			dropTargetIdx = null;
 			return;
@@ -311,10 +329,14 @@
 		managingWorkflow = { ...managingWorkflow, states };
 		draggingStateId = null;
 		dropTargetIdx = null;
-		workflowsApi.reorderStates(
+		const response = await workflowsApi.reorderStates(
 			managingWorkflow.id,
 			states.map((s) => s.id)
 		);
+		if (response.code !== 0) {
+			toast.error(describeResult(response, get(t)('uxGuardrails.workflow.reorderFailed')));
+			await refreshManagedWorkflow();
+		}
 	}
 </script>
 
@@ -516,18 +538,20 @@
 							{#each managingWorkflow.states as state, idx (state.id)}
 								<tr
 									class={`border-b border-line motion-safe:transition-colors ${draggingStateId === state.id ? 'opacity-40' : ''} ${dropTargetIdx === idx ? 'bg-surface' : 'bg-raised'}`}
-									draggable={true}
+									draggable={!statesReadOnly}
 									ondragstart={() => handleDragStart(state.id)}
 									ondragend={handleDragEnd}
 									ondragover={handleDragOver}
 									ondragenter={() => handleDragEnter(idx)}
-									ondrop={(e) => handleDrop(e, idx)}
+									ondrop={(e) => void handleDrop(e, idx)}
 								>
 									<td
-										class="px-3 py-2 text-fg-muted cursor-grab select-none text-center"
-										title={$t('workflow.dragToReorder')}
+										class={`px-3 py-2 text-fg-muted select-none text-center ${statesReadOnly ? 'cursor-default opacity-40' : 'cursor-grab'}`}
+										title={statesReadOnly ? undefined : $t('workflow.dragToReorder')}
 									>
-										<span class="text-subhead leading-none">⠿</span>
+										{#if !statesReadOnly}
+											<span class="text-subhead leading-none">⠿</span>
+										{/if}
 									</td>
 									<td class="px-3 py-2">
 										<span
@@ -607,6 +631,21 @@
 						{editingState ? $t('workflow.editState') : $t('workflow.addState')}
 					</h3>
 					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<Input
+							id="state-display-name"
+							label={$t('workflow.displayName')}
+							placeholder={$t('workflow.displayNamePlaceholder')}
+							bind:value={stateForm.display_name}
+							error={stateErrors.get('display_name')}
+							oninput={() => {
+								stateErrors.clear('display_name');
+								if (!editingState && !stateKeyTouched) {
+									stateForm.key = slugifyStateKey(stateForm.display_name);
+									if (stateForm.key) stateErrors.clear('key');
+								}
+							}}
+							required
+						/>
 						{#if !editingState}
 							<Input
 								id="state-key"
@@ -614,19 +653,13 @@
 								placeholder={$t('workflow.stateKeyPlaceholder')}
 								bind:value={stateForm.key}
 								error={stateErrors.get('key')}
-								oninput={() => stateErrors.clear('key')}
+								oninput={() => {
+									stateKeyTouched = stateForm.key.trim().length > 0;
+									stateErrors.clear('key');
+								}}
 								required
 							/>
 						{/if}
-						<Input
-							id="state-display-name"
-							label={$t('workflow.displayName')}
-							placeholder={$t('workflow.displayNamePlaceholder')}
-							bind:value={stateForm.display_name}
-							error={stateErrors.get('display_name')}
-							oninput={() => stateErrors.clear('display_name')}
-							required
-						/>
 						<div class="space-y-1">
 							<label class="block text-support font-medium text-fg" for="state-category">
 								{$t('workflow.category')}

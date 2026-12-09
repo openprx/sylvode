@@ -2,7 +2,7 @@ import { useLocation, useParams } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import { LayoutView } from "../components/layout/layout-view";
-import { ListFailed } from "../components/list-state";
+import { ListFailed, PageSkeleton } from "../components/list-state";
 import { ApiError } from "../lib/api";
 import { stripBase, useAppNavigate, withBase } from "../lib/base";
 import { isBindingMissing } from "../lib/errors";
@@ -16,16 +16,37 @@ type PageState =
   | { kind: "ready"; page: PageResponse }
   | { kind: "error"; status: number; code: string | undefined; details: unknown };
 
+function navPos(nav: Manifest["pages"][number]["nav"]): number {
+  return typeof nav === "object" &&
+    nav !== null &&
+    "position" in nav &&
+    typeof nav.position === "number"
+    ? nav.position
+    : Number.MAX_SAFE_INTEGER;
+}
+
+function defaultHomeRoute(manifest: Manifest): string | null {
+  const candidates = [...manifest.pages].sort((a, b) => navPos(a.nav) - navPos(b.nav));
+  const visitor =
+    candidates.find((p) => p.audience === "visitor" && p.nav) ??
+    candidates.find((p) => p.audience === "visitor");
+  return (visitor ?? candidates[0])?.route ?? null;
+}
+
 function PageLoader(props: { route: string; manifest: Manifest }): JSX.Element {
   const site = useSite();
   const navigate = useAppNavigate();
-  const match = matchPage(props.manifest, props.route);
+  const resolvedRoute =
+    matchPage(props.manifest, props.route) || props.route !== "/"
+      ? props.route
+      : (defaultHomeRoute(props.manifest) ?? props.route);
+  const match = matchPage(props.manifest, resolvedRoute);
   const [state, setState] = createSignal<PageState>({ kind: "loading" });
 
   const fetchPage = () => {
     setState(() => ({ kind: "loading" }));
     site.client
-      .page(props.route)
+      .page(resolvedRoute)
       .then((page) => setState(() => ({ kind: "ready", page })))
       .catch((error: unknown) =>
         setState(() =>
@@ -57,29 +78,33 @@ function PageLoader(props: { route: string; manifest: Manifest }): JSX.Element {
     <Show when={match} fallback={<NotFound />}>
       <Switch>
         <Match when={state().kind === "loading"}>
-          <p class="text-secondary" role="status">
-            {site.t("app.loading")}
-          </p>
+          <PageSkeleton />
         </Match>
         <Match when={errored()?.code === "operator_required" || errored()?.status === 401}>
-          <section class="flex flex-col gap-3">
-            <p class="m-0">{site.t("page.operatorRequired")}</p>
-            <p class="m-0">
-              <a href={withBase("/login")} class="text-text underline">
-                {site.t("page.signIn")}
-              </a>
-            </p>
+          <section class="mx-auto flex max-w-md flex-col items-center gap-4 rounded-xl border border-line bg-surface-white p-8 text-center shadow-card">
+            <p class="m-0 text-body text-text">{site.t("page.operatorRequired")}</p>
+            <a
+              href={withBase("/login")}
+              class="inline-flex h-[var(--rf-control-height)] items-center justify-center rounded-button bg-primary px-5 text-button font-medium text-on-primary no-underline transition-opacity hover:opacity-90"
+            >
+              {site.t("page.signIn")}
+            </a>
           </section>
         </Match>
         <Match when={notSetUp()}>
-          <section class="flex flex-col gap-3" role="status" data-page-state="not-set-up">
-            <h1 class="m-0 text-page font-semibold">{site.t("page.notSetUp")}</h1>
-            <p class="m-0 text-secondary">{site.t("page.notSetUpBody")}</p>
-            <p class="m-0">
-              <a href={withBase("/")} class="text-text underline">
-                {site.t("app.home")}
-              </a>
-            </p>
+          <section
+            class="mx-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-line bg-surface-white p-8 text-center shadow-card"
+            role="status"
+            data-page-state="not-set-up"
+          >
+            <h1 class="m-0 text-title font-semibold text-text">{site.t("page.notSetUp")}</h1>
+            <p class="m-0 text-small text-secondary">{site.t("page.notSetUpBody")}</p>
+            <a
+              href={withBase("/")}
+              class="mt-1 inline-flex h-[var(--rf-control-height-sm)] items-center justify-center rounded-button border border-line-strong bg-surface-white px-4 text-small font-medium text-text no-underline hover:bg-hover"
+            >
+              {site.t("app.home")}
+            </a>
           </section>
         </Match>
         <Match when={errored()?.status === 404}>

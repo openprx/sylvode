@@ -6,11 +6,13 @@
 	// Share and Relations mount the first time their tab is opened and stay mounted afterwards, so
 	// their reads are lazy and are not repeated on every tab switch.
 	import { t } from 'svelte-i18n';
+	import { Link2, X } from '@lucide/svelte';
 	import PackageExportWarnings from './PackageExportWarnings.svelte';
 	import PortablePagePackage from './PortablePagePackage.svelte';
 	import PortableGraphPackage from './PortableGraphPackage.svelte';
 	import { conversionAvailability } from '#lib/flow/convert-availability.js';
-	import { resolve } from '$app/paths';
+	import { flowConvertHref, flowObjectHref } from '#lib/flow/href.js';
+	import { page } from '$app/state';
 	import type {
 		FlowExportJob,
 		FlowHistoryEntry,
@@ -55,6 +57,8 @@
 		commentNonce?: number;
 		commentRevision?: string;
 		selectedTool?: 'info' | 'comments' | 'share' | 'relations' | 'history';
+		visible?: boolean;
+		inDialog?: boolean;
 		onclose?: () => void;
 	}
 
@@ -72,10 +76,16 @@
 		commentNonce = 0,
 		commentRevision = '',
 		selectedTool,
+		visible = true,
+		inDialog = false,
 		onclose
 	}: Props = $props();
 
 	const currentActions = $derived(permittedActions ?? object.permitted_actions);
+	const routeWorkspaceId = $derived((page.params as { workspaceId?: string }).workspaceId ?? null);
+	const effectiveWorkspaceId = $derived(routeWorkspaceId ?? object.workspace_id ?? null);
+	const convertHref = $derived(flowConvertHref(object.id, effectiveWorkspaceId));
+	const pageHref = $derived(flowObjectHref(object.id, effectiveWorkspaceId));
 	const portablePackageAvailable = $derived(
 		object.object_type === 'page' &&
 			object.lifecycle_status === 'active' &&
@@ -345,6 +355,13 @@
 		else toast.error($t('flow.panel.copyFailed'));
 	}
 
+	async function copyPageLink() {
+		const url =
+			typeof window !== 'undefined' ? new URL(pageHref, window.location.origin).href : pageHref;
+		if (await copyText(url)) toast.success($t('uxWork.flow.pageLinkCopied'));
+		else toast.error($t('flow.panel.copyFailed'));
+	}
+
 	function formatTime(value: string): string {
 		try {
 			return new Date(value).toLocaleString();
@@ -369,7 +386,11 @@
 		if (summary && typeof summary === 'object' && 'accepted_seq' in summary) {
 			const s = summary as { accepted_seq: number; changed_block_ids?: unknown[] };
 			const blocks = Array.isArray(s.changed_block_ids) ? s.changed_block_ids.length : 0;
-			return `seq ${s.accepted_seq}${blocks > 0 ? ` · ${blocks}` : ''}`;
+			return blocks > 0
+				? $t('uxWork.flow.historySummaryBlocks', {
+						values: { seq: s.accepted_seq, count: blocks }
+					})
+				: $t('uxWork.flow.historySummarySeq', { values: { seq: s.accepted_seq } });
 		}
 		return typeof summary === 'string' ? summary : '';
 	}
@@ -381,18 +402,20 @@
 </script>
 
 <aside
-	class="flex w-full shrink-0 flex-col gap-4 border-t border-line bg-canvas p-4 lg:w-full lg:border-l lg:border-t-0"
+	class={inDialog
+		? 'flex w-full shrink-0 flex-col gap-4 bg-canvas p-4'
+		: 'flex w-full shrink-0 flex-col gap-4 border-t border-line bg-canvas p-4 lg:w-full lg:border-l lg:border-t-0'}
 	aria-label={$t('flow.panel.title')}
 >
 	<p class="sr-only" aria-live="polite">{liveMessage}</p>
 	{#if selectedTool}
 		<div class="flex items-center justify-between gap-3">
-			<h2 class="font-semibold">{$t(TAB_KEYS[selectedTool])}</h2>
+			<h2 class="font-semibold text-fg">{$t(TAB_KEYS[selectedTool])}</h2>
 			<button
 				type="button"
-				class="min-h-11 min-w-11 rounded hover:bg-surface"
+				class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-fg-muted hover:bg-surface hover:text-fg"
 				aria-label={$t('common.close')}
-				onclick={onclose}>✕</button
+				onclick={onclose}><X class="h-4 w-4" aria-hidden="true" /></button
 			>
 		</div>
 	{:else}
@@ -432,9 +455,11 @@
 		class="space-y-6"
 	>
 		<div>
-			<h2 class="mb-3 text-support font-semibold text-fg">
-				{$t('flow.panel.title')}
-			</h2>
+			{#if !selectedTool}
+				<h2 class="mb-3 text-support font-semibold text-fg">
+					{$t('flow.panel.title')}
+				</h2>
+			{/if}
 			<dl class="space-y-2 text-support">
 				<div>
 					<details>
@@ -469,17 +494,30 @@
 					<dd class="text-fg">{formatTime(object.updated_at)}</dd>
 				</div>
 			</dl>
+			<div class="mt-3">
+				<button
+					type="button"
+					class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-control border border-input bg-raised px-3 text-support font-medium text-fg hover:bg-surface"
+					data-testid="flow-panel-copy-link"
+					onclick={copyPageLink}
+				>
+					<Link2 class="size-4 text-fg-muted" aria-hidden="true" />
+					<span>{$t('uxWork.flow.copyPageLink')}</span>
+				</button>
+			</div>
 		</div>
 
 		{#if object.object_type === 'page'}
 			{#if conversionAvailability( { ...object, permitted_actions: currentActions ? [...currentActions] : undefined } ).mode !== 'unavailable'}
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- convertHref calls resolve(...) -->
 				<a
-					href={resolve('/(app)/flow/[objectId]/convert', { objectId: object.id })}
+					href={convertHref}
 					class="flex min-h-11 items-center justify-center rounded-control border border-fg bg-raised px-3 text-support font-medium text-fg hover:bg-surface"
 					data-testid="flow-panel-convert"
 				>
 					{$t('flow.bridge.convert.panelAction')}
 				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{:else}<p class="text-meta text-fg-muted" role="status">
 					{$t('flow.personal.conversionUnavailable')}
 				</p>{/if}
@@ -625,9 +663,11 @@
 		data-tab-label="flow-panel-tab-comments"
 		hidden={activeTab !== 'comments'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.comments.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.comments.title')}
+			</h2>
+		{/if}
 		{#if visited.comments}
 			<FlowCommentsPanel
 				canComment={currentActions?.includes('comment') ?? true}
@@ -637,6 +677,7 @@
 				blockId={commentBlockId}
 				nonce={commentNonce}
 				revision={commentRevision}
+				active={visible && activeTab === 'comments'}
 			/>
 		{/if}
 	</div>
@@ -648,23 +689,30 @@
 		data-tab-label="flow-panel-tab-share"
 		hidden={activeTab !== 'share'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.share.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.share.title')}
+			</h2>
+		{/if}
 		{#if visited.share}
 			<FlowSharePanel
 				permittedActions={currentActions}
 				scopeId={object.scope_id}
 				objectId={object.id}
 				workspaceId={object.workspace_id ?? null}
-			/>
-			{#if !object.workspace_id && currentActions?.includes('manage')}
-				{#if object.object_type !== 'record' || object.record_context_supported === true}<FlowMountPanel
-						objectId={object.id}
-					/>{:else}<p class="text-support text-fg-muted">
-						{$t('flow.personal.recordContextUnavailable')}
-					</p>{/if}
-			{/if}
+			>
+				{#snippet advancedExtra()}
+					{#if !object.workspace_id && currentActions?.includes('manage')}
+						{#if object.object_type !== 'record' || object.record_context_supported === true}
+							<FlowMountPanel objectId={object.id} />
+						{:else}
+							<p class="text-support text-fg-muted">
+								{$t('flow.personal.recordContextUnavailable')}
+							</p>
+						{/if}
+					{/if}
+				{/snippet}
+			</FlowSharePanel>
 		{/if}
 	</div>
 
@@ -675,11 +723,18 @@
 		data-tab-label="flow-panel-tab-relations"
 		hidden={activeTab !== 'relations'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.relations.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.relations.title')}
+			</h2>
+		{/if}
 		{#if visited.relations}
-			<FlowRelationsPanel objectId={object.id} scopeId={object.scope_id} />
+			<FlowRelationsPanel
+				objectId={object.id}
+				scopeId={object.scope_id}
+				workspaceId={effectiveWorkspaceId}
+				active={activeTab === 'relations'}
+			/>
 			{#if object.object_type === 'page'}
 				<LinkedWorkItems objectId={object.id} workspaceId={object.workspace_id ?? null} />
 			{/if}
@@ -693,9 +748,11 @@
 		data-tab-label="flow-panel-tab-history"
 		hidden={activeTab !== 'history'}
 	>
-		<h2 class="mb-3 text-support font-semibold text-fg">
-			{$t('flow.history.title')}
-		</h2>
+		{#if !selectedTool}
+			<h2 class="mb-3 text-support font-semibold text-fg">
+				{$t('flow.history.title')}
+			</h2>
+		{/if}
 		{#if object.historical_asset_reads_supported === false && (object.minimum_editor_model ?? 1) >= 5}<p
 				class="mb-3 text-meta text-fg-muted"
 			>

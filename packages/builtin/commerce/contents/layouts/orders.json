@@ -6,6 +6,12 @@
     "zh": "我的订单"
   },
   "actions": {
+    "open_order": {
+      "kind": "navigate",
+      "to": {
+        "route": "/records/order/{$row.id}"
+      }
+    },
     "mine_order": {
       "kind": "navigate",
       "to": {
@@ -17,18 +23,45 @@
     "type": "stack",
     "children": [
       {
+        "type": "text",
+        "props": {
+          "style": "muted",
+          "value": {
+            "en": "Click any order row to pay, view item details, or track shipment events.",
+            "zh": "点击任意订单行即可进入详情页完成支付、查看商品明细与实时物流轨迹。"
+          }
+        }
+      },
+      {
         "type": "table",
         "props": {
           "rows": "$data.rows.items",
+          "row_click": "open_order",
+          "empty": {
+            "en": "You have not placed any orders yet.",
+            "zh": "暂无订单记录。"
+          },
           "columns": [
             {
-              "field": "status"
+              "field": "status",
+              "label": {
+                "en": "Status",
+                "zh": "订单状态"
+              }
             },
             {
-              "field": "total"
+              "field": "total",
+              "label": {
+                "en": "Total",
+                "zh": "订单金额"
+              }
             },
             {
-              "field": "tracking_no"
+              "field": "tracking_no",
+              "label": {
+                "en": "Tracking no.",
+                "zh": "物流单号"
+              }
             }
           ]
         }
@@ -36,9 +69,10 @@
       {
         "type": "button",
         "props": {
+          "variant": "secondary",
           "label": {
-            "en": "View my orders",
-            "zh": "查看我的订单"
+            "en": "View all my orders",
+            "zh": "查看全部订单"
           }
         },
         "on_click": "mine_order"

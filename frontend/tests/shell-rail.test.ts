@@ -53,9 +53,9 @@ const account = {
 const shortcuts = () => new RailShortcuts({ userId: 'u1', storage: new MemoryStore() });
 const noop = () => {};
 
-suite.check('three destinations in order, the current one selected', () => {
+suite.check('four destinations in order, the current one selected', () => {
 	const m = model('/workspace/w1/projects/p1/issues');
-	assertEqual(m.destinations.map((d) => d.id).join(','), 'home,projects,flow', 'order');
+	assertEqual(m.destinations.map((d) => d.id).join(','), 'home,projects,flow,governance', 'order');
 	assertEqual(
 		m.destinations
 			.filter((d) => d.selected)
@@ -78,9 +78,10 @@ suite.check('settings mode selects Settings and no destination', () => {
 });
 
 suite.check('an item links to the remembered location, else the scope root', () => {
-	const none = model('/workspace/w1/projects');
-	assertEqual(none.destinations[1].href, '/workspace/w1/projects', 'root');
-	const remembered = model('/workspace/w1/projects', {
+	const none = model('/workspace/w1/spaces');
+	assertEqual(none.destinations[1].href, '/workspace/w1/spaces', 'root');
+	assertEqual(none.destinations[1].glyph, 'layers', 'unified spaces glyph');
+	const remembered = model('/workspace/w1/spaces', {
 		lastFor: (key) => (key === 'projects' ? '/workspace/w1/projects/p9/issues' : undefined)
 	});
 	assertEqual(remembered.destinations[1].href, '/workspace/w1/projects/p9/issues', 'last');
@@ -185,7 +186,7 @@ await suite.checkAsync('Rail renders nav[aria-label=Primary] with the current it
 	});
 	const nav = attrs(html, /<nav[^>]*>/);
 	assert(nav.includes('aria-label="shell.rail.label"') && nav.includes('data-layout="rail"'), nav);
-	assertEqual((html.match(/data-rail-destination="/g) ?? []).length, 3, 'three destinations');
+	assertEqual((html.match(/data-rail-destination="/g) ?? []).length, 4, 'four destinations');
 	const projects = attrs(html, /<a[^>]*data-rail-destination="projects"[^>]*>/);
 	assert(
 		projects.includes('aria-current="page"') && projects.includes('aria-expanded="true"'),
@@ -221,8 +222,10 @@ await suite.checkAsync('Rail: exactly one destination is a Tab stop', async () =
 await suite.checkAsync('RailItem: unavailable is a described, aria-disabled button', async () => {
 	const html = await renderToHtml(RailItem, {
 		item: {
-			...model('/workspace/w2', { scope: 'w2', flow: { personal: false, workspaces: {} } })
-				.destinations[2]
+			...model('/workspace/w2', {
+				scope: 'w2',
+				flow: { personal: false, workspaces: { w2: false } }
+			}).destinations[2]
 		}
 	});
 	assert(html.includes('<button') && html.includes('aria-disabled="true"'), html);
@@ -230,6 +233,22 @@ await suite.checkAsync('RailItem: unavailable is a described, aria-disabled butt
 	assert(!html.includes('<a '), 'not a link');
 	assert(html.includes('shell.destinations.flowUnavailableWorkspace'), 'reason text');
 });
+
+await suite.checkAsync(
+	'RailItem: Flow while capability is still loading stays a navigable link',
+	async () => {
+		const html = await renderToHtml(RailItem, {
+			item: {
+				...model('/workspace/w2', {
+					scope: 'w2',
+					flow: { personal: undefined, workspaces: {} }
+				}).destinations[2]
+			}
+		});
+		assert(html.includes('<a ') && html.includes('href="/workspace/w2/flow"'), html);
+		assert(!html.includes('aria-disabled="true"'), 'never flashes disabled while loading');
+	}
+);
 
 await suite.checkAsync(
 	'RailItem: the Home unread chip is hidden from the name and badge shows',
@@ -257,7 +276,8 @@ await suite.checkAsync(
 			nav.includes('aria-label="shell.rail.label"') && nav.includes('data-layout="topbar"'),
 			nav
 		);
-		assertEqual((html.match(/data-rail-destination="/g) ?? []).length, 3, 'three destinations');
+		assertEqual((html.match(/data-rail-destination="/g) ?? []).length, 4, 'four destinations');
+		assert(html.includes('data-shell="rail-search"'), 'search button');
 		assert(html.includes('data-shell="rail-more"'), 'more button');
 	}
 );
@@ -274,7 +294,7 @@ await suite.checkAsync('ShortcutEditor lists locked destinations and the shortcu
 		current: null,
 		confirmRestore: async () => true
 	});
-	assertEqual((html.match(/data-editor-fixed=/g) ?? []).length, 3, 'fixed rows');
+	assertEqual((html.match(/data-editor-fixed=/g) ?? []).length, 4, 'fixed rows');
 	assert(html.includes('data-editor-shortcut="governance:governance"'), 'shortcut row');
 	assert(html.includes('shell.rail.editor.restore'), 'restore');
 });

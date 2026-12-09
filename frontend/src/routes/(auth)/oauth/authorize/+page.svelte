@@ -404,9 +404,9 @@
 				<h1 class="title" tabindex="-1" bind:this={heading}>
 					{$t('oauth.consent.invalid.title')}
 				</h1>
-				<SecurityWarning tone="danger" title={$t('oauth.consent.invalid.title')} role="alert">
+				<TipBar tone="danger" role="alert">
 					{$t('oauth.consent.invalid.body')}
-				</SecurityWarning>
+				</TipBar>
 			</div>
 		{:else if view.kind === 'expired'}
 			<div class="stack" data-testid="consent-expired">
@@ -868,6 +868,10 @@
 	}
 	.actions.end {
 		justify-content: flex-end;
+	}
+	.actions.end :global(.ui-button-wrap.with-reason) {
+		align-items: flex-end;
+		text-align: right;
 	}
 	.actions.start {
 		justify-content: flex-start;

@@ -3,7 +3,7 @@
   "key": "commerce.checkout",
   "title": {
     "en": "Checkout",
-    "zh": "结算"
+    "zh": "确认订单与结算"
   },
   "data": {
     "order": {
@@ -22,14 +22,29 @@
     }
   },
   "root": {
-    "type": "form",
+    "type": "card",
     "props": {
-      "data": "order",
-      "submit": "place",
-      "submit_label": {
-        "en": "Place order",
-        "zh": "提交订单"
+      "title": {
+        "en": "Shipping address",
+        "zh": "填写收货地址"
+      },
+      "subtitle": {
+        "en": "After placing your order you will be taken straight to the payment screen.",
+        "zh": "提交订单后将自动跳转至订单详情与支付页面。"
       }
-    }
+    },
+    "children": [
+      {
+        "type": "form",
+        "props": {
+          "data": "order",
+          "submit": "place",
+          "submit_label": {
+            "en": "Place order",
+            "zh": "提交订单"
+          }
+        }
+      }
+    ]
   }
 }

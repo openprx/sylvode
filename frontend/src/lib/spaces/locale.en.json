@@ -1,0 +1,333 @@
+{
+	"spaces": {
+		"pageTitle": "Sylvode - Composable Spaces",
+		"title": "Composable Spaces",
+		"navLabel": "Spaces",
+		"subtitle": "Organize stores, regions, assets, or apps in a flexible tree and snap modules on or off on demand.",
+		"quickEntry": "Spaces",
+		"presetQuickAction": "Templates",
+		"newSpace": "New space",
+		"newChildSpace": "New child space",
+		"applyPreset": "Industry templates",
+		"allRegions": "All regions",
+		"directWorkbench": "Direct Workbench",
+		"directWorkbenchHint": "Capabilities mounted directly at the workspace root without creating a project.",
+		"treeTitle": "Space Tree",
+		"treeEmptyTitle": "No spaces yet",
+		"treeEmptyBody": "Start with a 1-click industry template or create a blank space and snap modules together.",
+		"selectSpaceHint": "Select a space from the tree to inspect and assemble its modules.",
+		"mountCount": "{count} modules",
+		"addChildAria": "Add child space under {name}",
+		"expandAria": "Expand child spaces",
+		"collapseAria": "Collapse child spaces",
+		"home": {
+			"kpiSpaces": "Spaces & modules",
+			"kpiSpacesSub": "{mounts} active modules",
+			"manageSpaces": "Manage spaces",
+			"searchPlaceholder": "Search spaces or mounted modules…",
+			"sortLabel": "Sort spaces",
+			"sortTree": "Space order",
+			"noMatchesTitle": "No matching spaces",
+			"noMatchesDesc": "Try adjusting the filter or clearing your search query.",
+			"configureSpace": "Configure space & modules",
+			"noMountsHint": "No modules mounted yet",
+			"childCount": "{count} sub-spaces"
+		},
+		"actions": {
+			"editDiy": "Space settings",
+			"addModule": "Add module",
+			"enter": "Open",
+			"detach": "Detach",
+			"detachLinked": "Remove link",
+			"deleteSpace": "Delete space",
+			"pause": "Pause module",
+			"enable": "Enable module"
+		},
+		"badges": {
+			"owned": "Owned",
+			"linked": "Linked",
+			"inherited": "Inherited",
+			"enabled": "Active",
+			"paused": "Paused",
+			"aclInherited": "Inherited access",
+			"aclIsolated": "Isolated access",
+			"allLocales": "All locales"
+		},
+		"mounts": {
+			"title": "Mounted Modules",
+			"subtitle": "Enable, pause, or detach modules at any time. Detaching removes the entry without deleting source data.",
+			"emptyTitle": "No modules mounted",
+			"emptyBody": "Use Add module to snap building blocks onto this space.",
+			"sourceSpace": "Source space: {name}",
+			"toggledOn": "Module enabled",
+			"toggledOff": "Module paused",
+			"detached": "Module detached (source data preserved)",
+			"detachConfirmTitle": "Detach {module}?",
+			"detachConfirmBody": "This removes the module entry from this space without deleting underlying forms, issues, or pages. You can mount it again anytime.",
+			"detachConfirmAction": "Detach module",
+			"conflictTitle": "Other spaces still link to this module",
+			"conflictBody": "Detach the linked references in the following spaces before detaching this owned module:"
+		},
+		"deleteDialog": {
+			"title": "Delete space “{name}”?",
+			"body": "This deletes the space, its child spaces, and their mount entries. Deletion is automatically blocked if other spaces link to its owned resources.",
+			"confirm": "Delete space",
+			"busy": "Deleting…",
+			"deleted": "Space deleted",
+			"conflictTitle": "Deletion blocked by linked spaces",
+			"conflictBody": "The following spaces link to resources owned by this space or its subtree. Detach those links first:"
+		},
+		"nodeKinds": {
+			"workspace_root": "Workspace root",
+			"space": "Space",
+			"store": "Store",
+			"region": "Region",
+			"asset": "Asset / Equipment",
+			"app_space": "App space"
+		},
+		"regions": {
+			"global": "Global",
+			"cn": "China Mainland",
+			"eu": "Europe",
+			"na": "North America",
+			"sea": "Southeast Asia",
+			"mena": "MENA",
+			"latam": "Latin America",
+			"jp": "Japan",
+			"kr": "South Korea",
+			"in": "India",
+			"anz": "Australia & NZ",
+			"uk": "United Kingdom",
+			"af": "Africa"
+		},
+		"modules": {
+			"work_items": {
+				"title": "Work Items",
+				"desc": "Track tasks, tickets, and team follow-ups."
+			},
+			"board": {
+				"title": "Board",
+				"desc": "Move work visually across workflow columns."
+			},
+			"sprints": {
+				"title": "Sprints & Schedules",
+				"desc": "Plan cycles, production runs, or release windows."
+			},
+			"forms": {
+				"title": "Universal Forms",
+				"desc": "Structured records for catalogs, orders, inspections, and CRM."
+			},
+			"form": {
+				"title": "Pinned Form",
+				"desc": "Direct entry to a specific shared or owned form."
+			},
+			"flow": {
+				"title": "Flow Docs",
+				"desc": "Real-time collaborative SOPs, specs, and playbooks."
+			},
+			"site": {
+				"title": "Front Site",
+				"desc": "Publish storefronts, ordering pages, or customer portals."
+			},
+			"installation": {
+				"title": "Plugins & Apps",
+				"desc": "Run installed WASM extensions and business apps."
+			},
+			"governance": {
+				"title": "Governance",
+				"desc": "Route key decisions through proposals and impact reviews."
+			},
+			"layout": {
+				"title": "Custom Layout",
+				"desc": "Compose declarative business views and dashboards."
+			},
+			"alerts": {
+				"title": "Alerts",
+				"desc": "Receive security alerts, sensor anomalies, and webhooks."
+			},
+			"ai_runner": {
+				"title": "AI Runner",
+				"desc": "Connect and orchestrate automated agent tasks."
+			}
+		},
+		"presets": {
+			"modalTitle": "1-Click Industry Templates",
+			"modalSubtitle": "Pick a starter blueprint to scaffold spaces and modules instantly. Everything stays editable afterwards.",
+			"regionLabel": "Default region",
+			"localeLabel": "Default locale",
+			"localeAuto": "Auto from region",
+			"spacesCount": "Creates {count} spaces",
+			"applyAction": "Create from template",
+			"applying": "Creating…",
+			"appliedToast": "Created {spaces} spaces and {mounts} modules",
+			"retail_store": {
+				"title": "Chain Retail Store",
+				"badge": "Multi-store / HQ",
+				"desc": "Storefront, catalog & inventory, order fulfillment, and regional operations."
+			},
+			"solo_shop": {
+				"title": "Solo Shop · 0-Project",
+				"badge": "Quick start",
+				"desc": "Single-space starter with storefront, order forms, tasks, and docs."
+			},
+			"factory_ops": {
+				"title": "Factory & Equipment Ops",
+				"badge": "Assets / Maintenance",
+				"desc": "Equipment logs, fault alerts, production schedules, and quality inspections."
+			},
+			"software_ai": {
+				"title": "Software & AI Engineering",
+				"badge": "Engineering / Agents",
+				"desc": "Board, sprints, architecture specs, security alerts, and AI runner."
+			},
+			"blank_diy": {
+				"title": "Blank DIY Space",
+				"badge": "Custom",
+				"desc": "Start with a clean empty space and snap in only the modules you need."
+			}
+		},
+		"drawer": {
+			"createTitle": "New Space",
+			"editTitle": "Edit Space",
+			"nameLabel": "Space name",
+			"namePlaceholder": "e.g., Flagship Store, Equipment Ops, Orders Hub",
+			"nameRequired": "Enter a space name",
+			"iconLabel": "Icon",
+			"nodeKindLabel": "Space type",
+			"parentLabel": "Parent space",
+			"parentRootOption": "Workspace top level",
+			"regionLabel": "Region",
+			"localeLabel": "Default locale",
+			"localeInherit": "Any (follow viewer locale)",
+			"inheritAclLabel": "Inherit parent & workspace permissions",
+			"inheritAclHintOn": "Members automatically inherit access from the workspace and parent spaces.",
+			"inheritAclHintOff": "Isolated (admins & explicit grants only): hidden from regular workspace members without an explicit grant.",
+			"initialModulesLabel": "Initial modules (optional)",
+			"saveAction": "Save changes",
+			"createAction": "Create space",
+			"saving": "Saving…",
+			"createdToast": "Created space “{name}”",
+			"updatedToast": "Space updated"
+		},
+		"addModule": {
+			"title": "Add Module to “{space}”",
+			"tabQuick": "Standard Modules",
+			"tabLink": "Link Shared Module",
+			"quickHint": "Toggle the modules you want and mount them in one step. Already mounted modules are marked.",
+			"alreadyMounted": "Mounted",
+			"regionsLabel": "Active regions",
+			"localesLabel": "Limit locales (empty = all locales)",
+			"linkHint": "Reuse an existing module from HQ or another space as a linked mount. Detaching never removes source data.",
+			"sourceSpaceLabel": "Source space",
+			"sourceSpacePlaceholder": "Choose a source space",
+			"sourceMountLabel": "Source module",
+			"sourceMountPlaceholder": "Choose a module to link",
+			"noOtherSpaces": "No other spaces are available to link from yet.",
+			"noSourceMounts": "The selected space has no mounted modules.",
+			"configLabel": "Filter / config override (JSON object, optional)",
+			"configPlaceholder": "{\"scope\": \"store_only\"}",
+			"configInvalid": "Config must be a valid JSON object (for example {}).",
+			"submitQuick": "Mount selected ({count})",
+			"submitLink": "Add linked module",
+			"submitting": "Mounting…",
+			"addedQuickToast": "Mounted {count} modules",
+			"addedLinkToast": "Linked module added"
+		},
+		"links": {
+			"title": "Cross-Object Links",
+			"subtitle": "Connect any space, work item, form record, Flow page, proposal, or external URL.",
+			"addButton": "Add link",
+			"empty": "No cross-object links yet.",
+			"outgoing": "Outgoing",
+			"incoming": "Referenced by",
+			"relationLabel": "Relation",
+			"targetKindLabel": "Target type",
+			"targetSpaceLabel": "Target space",
+			"targetSpacePlaceholder": "Select a space",
+			"targetIdLabel": "Target reference",
+			"targetUrlLabel": "External URL",
+			"targetProposalLabel": "Proposal ID",
+			"targetIdPlaceholderUuid": "Select or enter target reference",
+			"targetUrlPlaceholder": "https://example.com/...",
+			"targetProposalPlaceholder": "e.g., PROP-42",
+			"targetLabelInput": "Display label (optional)",
+			"targetLabelPlaceholder": "e.g., Store Opening SOP, HQ Catalog",
+			"createAction": "Create link",
+			"creating": "Linking…",
+			"createdToast": "Link created",
+			"deletedToast": "Link removed",
+			"unlinkAria": "Remove link",
+			"targetRequired": "Choose or enter a link target",
+			"relations": {
+				"sop_doc": "SOP Spec",
+				"escalates_to": "Escalates To",
+				"relates_to": "Related To",
+				"governed_by": "Governed By",
+				"featured_on": "Featured On",
+				"references": "References"
+			},
+			"entityKinds": {
+				"space": "Space",
+				"work_item": "Work Item",
+				"form": "Form",
+				"form_record": "Form Record",
+				"flow_page": "Flow Page",
+				"site": "Site",
+				"proposal": "Proposal",
+				"alert": "Alert",
+				"installation": "Plugin",
+				"external": "External Link"
+			},
+			"fallbackTarget": "Linked {kind}"
+		},
+		"assembly": {
+			"openButton": "AI App Assembly",
+			"modalTitle": "AI App Assembly & 1-Click Launch",
+			"modalSubtitle": "Review zero-trust preflight reports for sv.assembly.v1 blueprints and launch spaces, forms, mounts, and links atomically in one transaction.",
+			"thing": "app assembly proposals",
+			"tabProposals": "Proposals ({count})",
+			"tabPropose": "Propose Blueprint",
+			"zeroTrustHint": "Every proposal is verified by zero-trust preflight and bound to its digest. Launching executes all spaces, forms, mounts, and links inside a single atomic transaction.",
+			"emptyTitle": "No app assembly proposals yet",
+			"emptyBody": "Ask an AI agent over MCP to propose an app blueprint, or test launching a sv.assembly.v1 blueprint directly from JSON.",
+			"publicExposureBadge": "Public exposure",
+			"warningsBadge": "{count} warning(s)",
+			"launchAction": "Launch App",
+			"launchedBadge": "Launched",
+			"metricSpaces": "Spaces",
+			"metricForms": "Forms",
+			"metricMounts": "Modules",
+			"metricLinks": "Links",
+			"publicModulesLabel": "Public modules",
+			"paymentHintLabel": "Payment provider",
+			"previewBlueprint": "Preview blueprint structure",
+			"blueprintSpaces": "Spaces",
+			"blueprintForms": "Forms",
+			"proposeLead": "Paste or load a sample sv.assembly.v1 JSON blueprint to run zero-trust preflight before launching.",
+			"loadSample": "Load sample blueprint",
+			"blueprintJsonLabel": "Blueprint JSON (sv.assembly.v1)",
+			"blueprintJsonHelper": "Defines spaces, modules, forms, cross-space links, and optional payment provider hints.",
+			"noteLabel": "Proposal note (optional)",
+			"notePlaceholder": "e.g. Initial cafe storefront rollout",
+			"proposeSubmit": "Run preflight & create proposal",
+			"proposedToast": "Created assembly proposal “{title}”.",
+			"committedToast": "Launched “{title}” ({spaces} spaces, {mounts} modules).",
+			"status": {
+				"pending": "Pending review",
+				"approved": "Approved",
+				"committed": "Committed",
+				"rejected": "Rejected"
+			},
+			"validation": {
+				"invalid_json": "Blueprint must be valid JSON.",
+				"not_object": "Blueprint JSON must be an object.",
+				"invalid_schema": "Blueprint schema must be \"sv.assembly.v1\".",
+				"title_required": "Blueprint title is required.",
+				"spaces_required": "Blueprint must declare at least one space.",
+				"too_many_spaces": "Blueprint cannot declare more than 24 spaces.",
+				"invalid_space_entry": "Every space entry must include a non-empty slug and name.",
+				"duplicate_space_slug": "Duplicate space slug \"{detail}\" in blueprint."
+			}
+		}
+	}
+}

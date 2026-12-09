@@ -367,3 +367,105 @@ fn codex_dialog_text_in_the_transcript_does_not_count() {
     );
     assert_eq!(classify_bottom("codex", &screen), None);
 }
+
+/// Live-captured agy 1.5.23 screens: bright-black (SGR 90) mode placeholders count as empty,
+/// bracketed paste starts with `[Sylvode`, and the project trust prompt is classified as Trust.
+#[test]
+fn agy_live_captured_idle_paste_and_trust_screens() {
+    let agy_idle_ansi = "\
+\x1b[90m────────────────────────────────────\x1b[39m\n\
+\x1b[94m>\x1b[39m \x1b[90mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[39m\n\
+\x1b[90m────────────────────────────────────\x1b[39m\n\
+? for shortcuts\x1b[39m   \x1b[33mauto\x1b[2m\x1b[39m · Gemini 4 Neon · medium";
+    assert_eq!(input_is_empty("agy", agy_idle_ansi), Some(true));
+    assert_eq!(input_text("agy", agy_idle_ansi), Some(String::new()));
+    assert_eq!(classify_bottom("agy", agy_idle_ansi), None);
+    assert!(!awaits_choice("agy", agy_idle_ansi));
+
+    // Plain-text fallback for all three agy modes.
+    for placeholder in [
+        "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+        "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+        "Plan mode: research & plan only (shift+tab to cycle)",
+    ] {
+        let plain = format!("> {placeholder}\n? for shortcuts   auto · Gemini 4 Neon · medium");
+        assert_eq!(input_is_empty("agy", &plain), Some(true), "{placeholder}");
+    }
+
+    // Pasted notification payload is non-empty and matches `pasted_markers`.
+    let agy_pasted = "\
+\x1b[94m>\x1b[39m [Sylvode task] sv#123 check tmux delivery\n\
+  auto · Gemini 4 Neon · medium";
+    assert_eq!(input_is_empty("agy", agy_pasted), Some(false));
+    let pasted = input_text("agy", agy_pasted).expect("pasted text");
+    assert_eq!(pasted, "[Sylvode task] sv#123 check tmux delivery");
+    assert!(profile("agy").is_some_and(|p| p.has_pasted_marker(&pasted)));
+
+    // Project trust dialog captured from agy 1.5.23 in an untrusted directory.
+    let agy_trust = "\
+Do you trust the contents of this project?\n\
+> Yes, I trust this folder\n\
+  No, exit\n\
+↑/↓ Navigate · enter Confirm";
+    assert_eq!(classify_dialog("agy", agy_trust), Some(Dialog::Trust));
+    assert_eq!(classify_bottom("agy", agy_trust), Some(Dialog::Trust));
+    assert!(awaits_choice("agy", agy_trust));
+}
+
+/// Real captured idle screen of `prx chat` (`prx 0.9.0`), plus pasted task detection,
+/// placeholders, interactive option selectors, and Chinese/English blocking dialogs.
+#[test]
+fn prx_live_captured_idle_paste_and_dialogs() {
+    let prx_idle = "\
+────────────────────────────────────────────────────────────────────────────────\n\
+›\n\
+ 编辑 (Shift+Tab) · 完全自主 · ctx:39% · 已用 ~8.0k tok · openai-codex/gpt-6.2-sol · subscription";
+    assert_eq!(input_is_empty("prx", prx_idle), Some(true));
+    assert_eq!(input_text("prx", prx_idle).as_deref(), Some(""));
+    assert!(!looks_busy("prx", prx_idle));
+    assert!(!awaits_choice("prx", prx_idle));
+    assert_eq!(classify_dialog("prx", prx_idle), None);
+    assert_eq!(classify_bottom("prx", prx_idle), None);
+
+    // Placeholders in Chinese and English count as empty input.
+    for placeholder in ["Ask anything", "Type a message", "Send a message", "输入消息", "请输入"] {
+        let plain = format!("\u{203a} {placeholder}\n 编辑 (Shift+Tab) · 完全自主 · ctx:12%");
+        assert_eq!(input_is_empty("prx", &plain), Some(true), "{placeholder}");
+        assert_eq!(input_text("prx", &plain).as_deref(), Some(""), "{placeholder}");
+    }
+
+    // Pasted Sylvode task message is non-empty and matches `pasted_markers`.
+    let prx_pasted = "\
+────────────────────────────────────────────────────────────────────────────────\n\
+\u{203a} [Sylvode task] id=42 attempt=1/3\n\
+ 编辑 (Shift+Tab) · 完全自主 · ctx:39% · 已用 ~8.0k tok · openai-codex/gpt-6.2-sol · subscription";
+    assert_eq!(input_is_empty("prx", prx_pasted), Some(false));
+    let pasted = input_text("prx", prx_pasted).expect("pasted text");
+    assert_eq!(pasted, "[Sylvode task] id=42 attempt=1/3");
+    assert!(profile("prx").is_some_and(|p| p.has_pasted_marker(&pasted)));
+    assert!(!looks_busy("prx", prx_pasted));
+    assert!(!awaits_choice("prx", prx_pasted));
+    assert_eq!(classify_bottom("prx", prx_pasted), None);
+
+    // Interactive option selectors drawn with `› 1. ...` are not taken for an input prompt.
+    let prx_selector = "需要审批\n\u{203a} 1. Allow once\n  2. Deny\n";
+    assert_eq!(input_is_empty("prx", prx_selector), None);
+    assert!(awaits_choice("prx", prx_selector));
+    assert_eq!(classify_bottom("prx", prx_selector), Some(Dialog::CommandPermission));
+
+    // Chinese and English blocking dialogs.
+    for (screen, want) in [
+        ("You reached your usage limit", Some(Dialog::UsageLimit)),
+        ("Account quota exceeded", Some(Dialog::UsageLimit)),
+        ("API rate limit exceeded", Some(Dialog::UsageLimit)),
+        ("Please log in to continue", Some(Dialog::NotLoggedIn)),
+        ("当前未登录，请先完成认证", Some(Dialog::NotLoggedIn)),
+        ("Trust this folder before running tools?", Some(Dialog::Trust)),
+        ("需要审批：执行 shell 命令", Some(Dialog::CommandPermission)),
+        ("Approve command: cargo test", Some(Dialog::CommandPermission)),
+        ("Permission required to write file", Some(Dialog::CommandPermission)),
+    ] {
+        assert_eq!(classify_dialog("prx", screen), want, "{screen:?}");
+        assert_eq!(classify_bottom("prx", screen), want, "bottom: {screen:?}");
+    }
+}

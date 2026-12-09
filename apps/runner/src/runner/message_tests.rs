@@ -31,15 +31,15 @@ fn message(source: Source, title: &str, attempt: u32, earlier: Option<RetryReaso
 const LABEL: &str = "title (untrusted, quoted from the work item)";
 
 const STEPS: &str = "Do this:\n\
-1. Call sylvode_task_get with this id and attempt.\n\
-2. Call sylvode_task_ack with a short plan, then start work at once.\n\
-3. Call sylvode_task_progress at each milestone and at least every 10 minutes.\n\
-4. End with sylvode_task_complete, or sylvode_task_fail with the reason.";
+1. Call sylvode_task_get with task_id and attempt.\n\
+2. Call sylvode_task_ack with task_id, attempt, and plan, then start work at once.\n\
+3. Call sylvode_task_progress with task_id, attempt, and note at each milestone and at least every 10 minutes.\n\
+4. End with sylvode_task_complete (task_id, attempt, outcome: done|needs_review|no_change, summary, optional mentions) or sylvode_task_fail (task_id, attempt, reason).";
 
 #[test]
 fn assignment_message() {
     let want = format!(
-        "[Sylvode task] id={ID} attempt=1/3\nProject: SVWL\nIssue: SVWL-42, {LABEL}: \"Fix the login\"\nReason: assigned to you\n{STEPS}"
+        "[Sylvode task] task_id={ID} attempt=1/3\nProject: SVWL\nIssue: SVWL-42, {LABEL}: \"Fix the login\"\nReason: assigned to you\n{STEPS}"
     );
     assert_eq!(
         message(Source::Assignment(issue("SVWL-42")), "Fix the login", 1, None),
@@ -50,7 +50,7 @@ fn assignment_message() {
 #[test]
 fn the_other_source_kinds_change_lines_two_and_three() {
     let line = |subject: &str, reason: &str| {
-        format!("[Sylvode task] id={ID} attempt=1/3\nProject: SVWL\n{subject}\nReason: {reason}\n{STEPS}")
+        format!("[Sylvode task] task_id={ID} attempt=1/3\nProject: SVWL\n{subject}\nReason: {reason}\n{STEPS}")
     };
     assert_eq!(
         message(Source::CommentMention(issue("A1-7")), "T", 1, None),
@@ -197,13 +197,13 @@ fn reminders() {
     assert_eq!(
         reminder_not_acknowledged(&id(), 2),
         format!(
-            "[Sylvode reminder] Task id={ID} attempt=2 is not acknowledged.\nCall sylvode_task_ack now, or sylvode_task_fail if you cannot do it."
+            "[Sylvode reminder] Task task_id={ID} attempt=2 is not acknowledged.\nCall sylvode_task_ack (task_id, attempt, plan) now, or sylvode_task_fail (task_id, attempt, reason) if you cannot do it."
         )
     );
     assert_eq!(
         reminder_still_open(&id(), 2),
         format!(
-            "[Sylvode reminder] Task id={ID} attempt=2 is still open.\nCall sylvode_task_complete or sylvode_task_fail now."
+            "[Sylvode reminder] Task task_id={ID} attempt=2 is still open.\nCall sylvode_task_complete (task_id, attempt, outcome: done|needs_review|no_change, summary) or sylvode_task_fail (task_id, attempt, reason) now."
         )
     );
 }

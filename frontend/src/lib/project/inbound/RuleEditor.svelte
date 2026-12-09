@@ -167,6 +167,20 @@
 	);
 	const instructionCount = $derived([...draft.instructions].length);
 	const severityOrder = [...SEVERITIES].reverse();
+	const INSTRUCTION_CHIPS = [
+		'{alert_identifier}',
+		'{severity}',
+		'{occurrences}',
+		'{title}',
+		'{summary}'
+	] as const;
+
+	function insertPlaceholder(token: string) {
+		const current = draft.instructions;
+		const sep = current.length > 0 && !/\s$/.test(current) ? ' ' : '';
+		draft.instructions = `${current}${sep}${token}`;
+		clearServer();
+	}
 
 	/**
 	 * The unsaved rule in the shape `inboundApi.testRules` takes as `draft_rule` (and `replaces`
@@ -296,6 +310,7 @@
 
 		<TextField
 			label={$t('inbound.rules.name')}
+			placeholder={$t('uxP4.inbound.ruleNamePlaceholder')}
 			bind:value={draft.name}
 			required
 			error={show(errors.name, 'name', 'name')}
@@ -317,6 +332,7 @@
 		<div class="mono">
 			<Textarea
 				label={$t('inbound.rules.kinds')}
+				placeholder="waf.block&#10;monitor.*"
 				bind:value={draft.kindsText}
 				rows={3}
 				helper={$t('inbound.rules.kindsHelp')}
@@ -370,8 +386,17 @@
 			/>
 
 			<div class="field">
+				<div class="chip-bar" data-testid="instruction-placeholder-chips">
+					<span class="chip-label">{$t('uxP4.inbound.insertVarsLabel')}</span>
+					{#each INSTRUCTION_CHIPS as chip (chip)}
+						<button type="button" class="placeholder-chip" onclick={() => insertPlaceholder(chip)}>
+							{chip}
+						</button>
+					{/each}
+				</div>
 				<Textarea
 					label={$t('inbound.rules.instructions')}
+					placeholder={$t('uxP4.inbound.instructionsPlaceholder')}
 					bind:value={draft.instructions}
 					rows={8}
 					helper={$t('inbound.rules.instructionsHelp')}
@@ -491,6 +516,10 @@
 
 	<Switch bind:checked={draft.enabled} label={$t('inbound.rules.enabledSwitch')} />
 
+	{#if !valid}
+		<p class="form-hint">{$t('inbound.rules.invalid')}</p>
+	{/if}
+
 	<div class="actions">
 		<Button
 			variant="primary"
@@ -498,16 +527,10 @@
 			loading={submitting}
 			loadingLabel={$t('inbound.rules.saving')}
 			disabled={!valid}
-			disabledReason={$t('inbound.rules.invalid')}
 		>
 			{$t('inbound.rules.saveRule')}
 		</Button>
-		<Button
-			variant="secondary"
-			disabled={submitting || !valid}
-			disabledReason={$t('inbound.rules.invalid')}
-			onclick={openTest}
-		>
+		<Button variant="secondary" disabled={submitting || !valid} onclick={openTest}>
 			{$t('inbound.rules.testDraft')}
 		</Button>
 		<Button variant="secondary" disabled={submitting} onclick={() => void cancel()}>
@@ -560,6 +583,30 @@
 		flex-direction: column;
 		gap: var(--rf-space-3);
 	}
+	.chip-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--rf-space-2);
+	}
+	.chip-label {
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+	}
+	.placeholder-chip {
+		padding: var(--rf-space-1) var(--rf-space-3);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-full);
+		background: var(--rf-bg);
+		color: var(--rf-text);
+		font-family: var(--rf-font-mono-stack);
+		font-size: var(--rf-size-meta);
+		cursor: pointer;
+	}
+	.placeholder-chip:hover {
+		background: var(--rf-hover);
+		border-color: var(--rf-primary);
+	}
 	.caption {
 		font-size: var(--rf-size-secondary);
 		color: var(--rf-text);
@@ -598,8 +645,15 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--rf-space-3);
 	}
+	.form-hint {
+		margin: 0;
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+		line-height: var(--rf-leading-meta);
+	}
 	.actions {
 		display: flex;
+		align-items: center;
 		gap: var(--rf-space-4);
 	}
 </style>

@@ -30,10 +30,14 @@ use crate::middleware::scoped_bot::ProjectFilter;
 
 pub mod dispatch;
 pub mod host;
+pub mod http_client;
 pub mod install;
+pub mod jobs;
+pub mod providers;
 mod receipts;
 pub mod resource;
 pub mod rules;
+pub mod secrets;
 
 /// What a handler may learn about a plugin call; set by the internal-call branch of the
 /// authentication middleware around the handler, and read through [`current`].

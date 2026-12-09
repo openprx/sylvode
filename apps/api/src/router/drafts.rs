@@ -48,4 +48,26 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
                 middleware::auth::jwt_auth_middleware,
             )),
         )
+        // Stage 3: AI 1-sentence atomic app assembly (`sv.assembly.v1`).
+        .route(
+            "/api/v1/workspaces/{workspace_id}/assemblies",
+            get(drafts::handlers::list_assemblies).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/assemblies/propose",
+            post(drafts::handlers::propose_assembly).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/assemblies/{draft_id}/commit",
+            post(drafts::handlers::commit_assembly).route_layer(axum_middleware::from_fn_with_state(
+                auth_state.clone(),
+                middleware::bot_auth::bot_or_user_auth_middleware,
+            )),
+        )
 }

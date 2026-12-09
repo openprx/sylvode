@@ -4041,7 +4041,8 @@ mod flow_database_tests {
         );
         assert_eq!(proof.try_get::<i64>("", "validator_calls").expect("validator calls"), 1);
 
-        // Migration 0157's row-level BEFORE DELETE audit triggers (tgtype=11) do no synchronization.
+        // Migration 0157's row-level BEFORE DELETE audit triggers (tgtype=11) and migration 0186's
+        // row-level AFTER DELETE orphan-link cleanup triggers (tgtype=9) do no synchronization.
         let trigger_probe = state
             .db
             .query_one(Statement::from_string(
@@ -4069,7 +4070,10 @@ mod flow_database_tests {
                     ('project_forms','sv_pe_schema_signal','sv_pe_signal',17)) \
                  AND NOT (p.proname='form_secret_audit_hard_delete' AND t.tgtype=11 AND (\
                     (c.relname='form_records' AND t.tgname='form_record_secrets_hard_delete_audit') OR \
-                    (c.relname='project_forms' AND t.tgname='form_secrets_hard_delete_audit')))",
+                    (c.relname='project_forms' AND t.tgname='form_secrets_hard_delete_audit'))) \
+                 AND NOT (p.proname='sv_cleanup_links_for_deleted_entity' AND t.tgtype=9 AND (\
+                    (c.relname='form_records' AND t.tgname='trg_sv_links_cleanup_form_records') OR \
+                    (c.relname='project_forms' AND t.tgname='trg_sv_links_cleanup_project_forms')))",
             ))
             .await
             .expect("pg_trigger probe")

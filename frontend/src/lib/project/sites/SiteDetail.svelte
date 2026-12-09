@@ -207,15 +207,16 @@
 
 	const secondary = $derived.by<SurfaceAction[]>(() => {
 		if (!site) return [];
-		const actions: SurfaceAction[] = [
-			{
+		const actions: SurfaceAction[] = [];
+		if (site.url) {
+			actions.push({
 				id: 'open',
-				label: $t('sites.actions.open'),
+				label:
+					site.status === 'draft' ? $t('uxP4.sites.previewDraft') : $t('uxP4.sites.previewOpen'),
 				kind: 'secondary',
-				run: openSite,
-				disabledReason: site.url ? undefined : $t('sites.list.notServed')
-			}
-		];
+				run: openSite
+			});
+		}
 		if (!isAdmin) return actions;
 		if (site.status === 'published')
 			actions.push({
@@ -231,13 +232,13 @@
 				kind: 'danger-quiet',
 				run: disable
 			});
-		actions.push({
-			id: 'delete',
-			label: $t('sites.actions.delete'),
-			kind: 'danger-quiet',
-			run: remove,
-			disabledReason: site.status === 'published' ? $t('sites.delete.unpublishFirst') : undefined
-		});
+		if (site.status !== 'published')
+			actions.push({
+				id: 'delete',
+				label: $t('sites.actions.delete'),
+				kind: 'danger-quiet',
+				run: remove
+			});
 		return actions;
 	});
 </script>
@@ -262,6 +263,7 @@
 		{@const current = site}
 		<PageHeader
 			title={name}
+			flush
 			context={{
 				segments: [{ id: 'project', label: projectName || '…', href: listHref }],
 				current: site.slug
@@ -337,7 +339,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--rf-space-6);
-		padding: var(--rf-space-9);
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
 	}

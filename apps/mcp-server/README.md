@@ -552,14 +552,14 @@ A failed read is answered with a JSON-RPC error; `data.uri` is the requested tex
 ## Tools
 
 <!-- BEGIN GENERATED: tool-table (sylvode-skillgen; do not edit) -->
-The MCP server registers 164 tools in 20 categories. By default it lists nine of them (search mode) and reaches the rest through `sylvode_search`, `sylvode_read` and `sylvode_write`. Every tool, with its category and access, is in [reference/tools.md](../../skills/sylvode-mcp/reference/tools.md).
+The MCP server registers 179 tools in 21 categories. By default it lists nine of them (search mode) and reaches the rest through `sylvode_search`, `sylvode_read` and `sylvode_write`. Every tool, with its category and access, is in [reference/tools.md](../../skills/sylvode-mcp/reference/tools.md).
 
 | Category | Tools | Read | Write | Covers |
 |---|---:|---:|---:|---|
 | `projects`: Projects | 5 | 2 | 3 | Create, read, update and delete projects |
 | `project_types`: Project types | 2 | 2 | 0 | Read the project scenario types and their capability schemas |
 | `context`: Context | 3 | 3 | 0 | Read project context, governance and the agent policy |
-| `forms`: Universal forms | 36 | 18 | 18 | Forms, records, attachments, permissions, imports and business events |
+| `forms`: Universal forms | 37 | 18 | 19 | Forms, records, attachments, permissions, imports and business events |
 | `layouts`: Layouts | 2 | 1 | 1 | Check layouts and propose them as drafts for a person to approve |
 | `plugins`: Plugins | 6 | 3 | 3 | Install, inspect and invoke WASM plugins; submit signed packages |
 | `work_items`: Work items | 16 | 6 | 10 | Issues of a project: list, read, create, update, label |
@@ -575,6 +575,7 @@ The MCP server registers 164 tools in 20 categories. By default it lists nine of
 | `operations`: Operations | 2 | 0 | 2 | Governed inspection reports and corrective actions |
 | `workspace`: Workspace | 3 | 3 | 0 | Members, global search and bot operation records |
 | `flow`: Flow | 53 | 20 | 33 | Pages, collections, shares, comments, imports, exports and maintenance of Flow |
+| `spaces`: Spaces | 14 | 3 | 11 | Composable workspace spaces, module mounts, presets and cross-entity links |
 | `tasks`: Agent tasks | 5 | 1 | 4 | The protocol of tasks assigned to a bot: get, acknowledge, report progress, complete, fail |
 
 Every tool, one line each, is in [skills/sylvode-mcp/reference/tools.md](../../skills/sylvode-mcp/reference/tools.md).

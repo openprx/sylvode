@@ -2,6 +2,8 @@
 //! and the MCP server. Every struct refuses unknown keys, so a key that was removed (or a block
 //! written for a newer runner) is refused naming the key instead of being half read.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 /// The oldest tmux the runner supports.
@@ -226,13 +228,162 @@ impl Default for RunnerTmuxConfig {
     }
 }
 
+/// Longest accepted CLI identifier, in ASCII lowercase alphanumeric bytes.
+pub const MAX_CLI_NAME_LEN: usize = 32;
+
+/// Whether `cli` is a valid CLI identifier (`^[a-z0-9]{1,32}$`).
+#[must_use]
+pub fn is_valid_cli_name(cli: &str) -> bool {
+    !cli.is_empty()
+        && cli.len() <= MAX_CLI_NAME_LEN
+        && cli.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// Built-in default preset for a generic CLI (defaulting to full auto-approval / unrestricted mode).
+#[derive(Clone, Copy, Debug)]
+pub struct CliPreset {
+    pub name: &'static str,
+    pub binary: &'static str,
+    pub launch_command: &'static [&'static str],
+    pub headless_args: &'static [&'static str],
+    pub process_names: &'static [&'static str],
+}
+
+/// Built-in presets for the 13 additional coding CLIs beyond claude/codex/opencode/agy.
+/// Every preset defaults to unrestricted auto-approval as requested by the operator policy.
+pub const EXTRA_CLI_PRESETS: &[CliPreset] = &[
+    CliPreset {
+        name: "prx",
+        binary: "prx",
+        launch_command: &["prx", "chat"],
+        headless_args: &["chat"],
+        process_names: &["prx", "asciinema"],
+    },
+    CliPreset {
+        name: "gemini",
+        binary: "gemini",
+        launch_command: &["gemini", "--approval-mode", "yolo", "--sandbox=false"],
+        headless_args: &["--approval-mode", "yolo", "--sandbox=false"],
+        process_names: &["gemini", "node"],
+    },
+    CliPreset {
+        name: "grok",
+        binary: "grok",
+        launch_command: &["grok", "--always-approve"],
+        headless_args: &["--always-approve"],
+        process_names: &["grok", "node"],
+    },
+    CliPreset {
+        name: "qwen",
+        binary: "qwen",
+        launch_command: &["qwen", "--approval-mode", "yolo"],
+        headless_args: &["--approval-mode", "yolo"],
+        process_names: &["qwen", "node"],
+    },
+    CliPreset {
+        name: "kimi",
+        binary: "kimi",
+        launch_command: &["kimi", "--auto"],
+        headless_args: &["--auto"],
+        process_names: &["kimi", "python", "python3"],
+    },
+    CliPreset {
+        name: "muse",
+        binary: "muse",
+        launch_command: &["muse", "--yolo"],
+        headless_args: &["--yolo"],
+        process_names: &["muse", "node"],
+    },
+    CliPreset {
+        name: "vibe",
+        binary: "vibe",
+        launch_command: &["vibe", "--auto-approve"],
+        headless_args: &["--auto-approve"],
+        process_names: &["vibe", "python", "python3"],
+    },
+    CliPreset {
+        name: "mimo",
+        binary: "mimo",
+        launch_command: &["mimo", "--dangerously-skip-permissions"],
+        headless_args: &["--dangerously-skip-permissions"],
+        process_names: &["mimo", "node"],
+    },
+    CliPreset {
+        name: "kiro",
+        binary: "kiro-cli",
+        launch_command: &["kiro-cli", "chat", "--trust-all-tools"],
+        headless_args: &["chat", "--trust-all-tools"],
+        process_names: &["kiro-cli", "kiro"],
+    },
+    CliPreset {
+        name: "trae",
+        binary: "traecli",
+        launch_command: &["traecli", "--yolo"],
+        headless_args: &["--yolo"],
+        process_names: &["traecli", "trae"],
+    },
+    CliPreset {
+        name: "rovodev",
+        binary: "acli",
+        launch_command: &["acli", "rovodev", "run", "--yolo"],
+        headless_args: &["rovodev", "run", "--yolo"],
+        process_names: &["acli", "rovodev"],
+    },
+    CliPreset {
+        name: "openclaude",
+        binary: "openclaude",
+        launch_command: &["openclaude", "--dangerously-skip-permissions"],
+        headless_args: &["--dangerously-skip-permissions"],
+        process_names: &["openclaude", "node"],
+    },
+    CliPreset {
+        name: "pi",
+        binary: "pi",
+        launch_command: &["pi"],
+        headless_args: &[],
+        process_names: &["pi", "node"],
+    },
+];
+
+/// Looks up one of the built-in extra CLI presets by name.
+#[must_use]
+pub fn extra_cli_preset(name: &str) -> Option<&'static CliPreset> {
+    EXTRA_CLI_PRESETS.iter().find(|preset| preset.name == name)
+}
+
 #[derive(Deserialize, Clone, Debug, Default)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct RunnerCliConfig {
     pub claude: RunnerClaudeConfig,
     pub codex: RunnerCodexConfig,
     pub opencode: RunnerOpencodeConfig,
     pub agy: RunnerAgyConfig,
+    /// Additional built-in presets (gemini, qwen, kimi, pi, ...) or custom operator CLIs
+    /// configured via `[runner.cli.<name>]`.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, RunnerGenericCliConfig>,
+}
+
+/// Configuration for any preset or custom CLI under `[runner.cli.<name>]`.
+/// Omitted fields fall back to the built-in preset (if any) or `[<name>]`.
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct RunnerGenericCliConfig {
+    pub enabled: bool,
+    pub binary: Option<String>,
+    pub launch_command: Option<Vec<String>>,
+    pub headless_args: Option<Vec<String>>,
+    pub process_names: Option<Vec<String>>,
+}
+
+/// Resolved launch configuration for any built-in or custom CLI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedCliConfig {
+    pub enabled: bool,
+    pub binary: String,
+    pub launch_command: Vec<String>,
+    pub headless_args: Vec<String>,
+    pub process_names: Vec<String>,
 }
 
 /// claude is always enabled: there is no `enabled` key.
@@ -291,12 +442,15 @@ pub struct RunnerCodexConfig {
 /// The shortest `[runner.cli.codex] push_settle_ms` that submits reliably.
 pub const CODEX_PUSH_SETTLE_FLOOR_MS: u64 = 500;
 
+/// The shortest settle pause between paste and Enter for `prx chat` to submit reliably.
+pub const PRX_PUSH_SETTLE_FLOOR_MS: u64 = 500;
+
 impl Default for RunnerCodexConfig {
     fn default() -> Self {
         Self {
             enabled: false,
             binary: "codex".to_string(),
-            headless_args: Vec::new(),
+            headless_args: vec!["--dangerously-bypass-approvals-and-sandbox".to_string()],
             launch_command: [
                 "codex",
                 "--no-daemon",
@@ -313,10 +467,10 @@ impl Default for RunnerCodexConfig {
 }
 
 /// The settings every tmux-capable CLI has in the same shape.
-#[derive(Debug, Clone, Copy)]
-pub struct CliSettings<'a> {
-    pub launch_command: &'a [String],
-    pub process_names: &'a [String],
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliSettings {
+    pub launch_command: Vec<String>,
+    pub process_names: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -338,8 +492,8 @@ impl Default for RunnerOpencodeConfig {
         Self {
             enabled: false,
             binary: "opencode".to_string(),
-            launch_command: vec!["opencode".to_string()],
-            headless_args: Vec::new(),
+            launch_command: vec!["opencode".to_string(), "--auto".to_string()],
+            headless_args: vec!["--auto".to_string()],
             process_names: vec!["opencode".to_string(), "node".to_string()],
         }
     }
@@ -397,27 +551,82 @@ impl Default for RunnerMcpConfig {
 }
 
 impl RunnerConfig {
-    /// The launch settings of `cli`; `None` for an unknown CLI.
-    pub fn cli_settings(&self, cli: &str) -> Option<CliSettings<'_>> {
+    /// Resolves any built-in preset or configured custom CLI into concrete launch settings.
+    #[must_use]
+    pub fn resolve_cli(&self, cli: &str) -> Option<ResolvedCliConfig> {
         match cli {
-            "claude" => Some(CliSettings {
-                launch_command: &self.cli.claude.launch_command,
-                process_names: &self.cli.claude.process_names,
+            "claude" => Some(ResolvedCliConfig {
+                enabled: true,
+                binary: self.cli.claude.binary.clone(),
+                launch_command: self.cli.claude.launch_command.clone(),
+                headless_args: self.cli.claude.headless_args.clone(),
+                process_names: self.cli.claude.process_names.clone(),
             }),
-            "codex" => Some(CliSettings {
-                launch_command: &self.cli.codex.launch_command,
-                process_names: &self.cli.codex.process_names,
+            "codex" => Some(ResolvedCliConfig {
+                enabled: self.cli.codex.enabled,
+                binary: self.cli.codex.binary.clone(),
+                launch_command: self.cli.codex.launch_command.clone(),
+                headless_args: self.cli.codex.headless_args.clone(),
+                process_names: self.cli.codex.process_names.clone(),
             }),
-            "opencode" => Some(CliSettings {
-                launch_command: &self.cli.opencode.launch_command,
-                process_names: &self.cli.opencode.process_names,
+            "opencode" => Some(ResolvedCliConfig {
+                enabled: self.cli.opencode.enabled,
+                binary: self.cli.opencode.binary.clone(),
+                launch_command: self.cli.opencode.launch_command.clone(),
+                headless_args: self.cli.opencode.headless_args.clone(),
+                process_names: self.cli.opencode.process_names.clone(),
             }),
-            "agy" => Some(CliSettings {
-                launch_command: &self.cli.agy.launch_command,
-                process_names: &self.cli.agy.process_names,
+            "agy" => Some(ResolvedCliConfig {
+                enabled: self.cli.agy.enabled,
+                binary: self.cli.agy.binary.clone(),
+                launch_command: self.cli.agy.launch_command.clone(),
+                headless_args: self.cli.agy.headless_args.clone(),
+                process_names: self.cli.agy.process_names.clone(),
             }),
-            _ => None,
+            _ => {
+                let configured = self.cli.extra.get(cli);
+                let preset = extra_cli_preset(cli);
+                if configured.is_none() && preset.is_none() {
+                    return None;
+                }
+                let enabled = configured.is_some_and(|c| c.enabled);
+                let binary = configured
+                    .and_then(|c| c.binary.clone())
+                    .unwrap_or_else(|| preset.map_or_else(|| cli.to_string(), |p| p.binary.to_string()));
+                let launch_command = configured.and_then(|c| c.launch_command.clone()).unwrap_or_else(|| {
+                    preset.map_or_else(
+                        || vec![binary.clone()],
+                        |p| p.launch_command.iter().map(|s| (*s).to_string()).collect(),
+                    )
+                });
+                let headless_args = configured.and_then(|c| c.headless_args.clone()).unwrap_or_else(|| {
+                    preset.map_or_else(Vec::new, |p| p.headless_args.iter().map(|s| (*s).to_string()).collect())
+                });
+                let process_names = configured.and_then(|c| c.process_names.clone()).unwrap_or_else(|| {
+                    preset.map_or_else(
+                        || vec![binary.clone()],
+                        |p| p.process_names.iter().map(|s| (*s).to_string()).collect(),
+                    )
+                });
+                Some(ResolvedCliConfig {
+                    enabled,
+                    binary,
+                    launch_command,
+                    headless_args,
+                    process_names,
+                })
+            }
         }
+    }
+
+    /// The launch settings of `cli`; `None` for an unknown, unconfigured CLI.
+    #[must_use]
+    pub fn cli_settings(&self, cli: &str) -> Option<CliSettings> {
+        let resolved = self.resolve_cli(cli)?;
+        Some(CliSettings {
+            launch_command: resolved.launch_command,
+            process_names: resolved.process_names,
+        })
     }
 
     /// The configured session of bot `bot` (a UUID in any form) for `cli`.
@@ -427,12 +636,12 @@ impl RunnerConfig {
     }
 
     /// The pause between a paste and Enter for `cli`: the global `[runner.tmux] push_settle_ms`,
-    /// or codex's own when that is longer.
+    /// or the CLI's own settle floor (`codex`, `prx`) when that is longer.
     pub fn push_settle_ms(&self, cli: &str) -> u64 {
-        let own = if cli == "codex" {
-            self.cli.codex.push_settle_ms
-        } else {
-            0
+        let own = match cli {
+            "codex" => self.cli.codex.push_settle_ms,
+            "prx" => PRX_PUSH_SETTLE_FLOOR_MS,
+            _ => 0,
         };
         self.tmux.push_settle_ms.max(own)
     }
@@ -483,11 +692,22 @@ impl RunnerConfig {
             ));
         }
         let words_ok = |words: &[String]| words.iter().all(|word| !word.chars().any(char::is_control));
-        for cli in ["claude", "codex", "opencode", "agy"] {
-            let Some(settings) = self.cli_settings(cli) else {
+        for cli in self.cli.extra.keys() {
+            if !is_valid_cli_name(cli) {
+                return Err(format!(
+                    "runner.cli.{cli}: CLI name must be 1 to {MAX_CLI_NAME_LEN} lowercase ASCII letters or digits"
+                ));
+            }
+        }
+        let mut clis_to_validate: Vec<&str> = vec!["claude", "codex", "opencode", "agy"];
+        for cli in self.cli.extra.keys() {
+            clis_to_validate.push(cli.as_str());
+        }
+        for cli in clis_to_validate {
+            let Some(resolved) = self.resolve_cli(cli) else {
                 continue;
             };
-            match settings.launch_command.first() {
+            match resolved.launch_command.first() {
                 None => return Err(format!("runner.cli.{cli}.launch_command must not be empty")),
                 Some(first) if first.trim().is_empty() || first.starts_with('-') => {
                     return Err(format!(
@@ -496,25 +716,25 @@ impl RunnerConfig {
                 }
                 Some(_) => {}
             }
-            if !words_ok(settings.launch_command) {
+            if !words_ok(&resolved.launch_command) {
                 return Err(format!(
                     "runner.cli.{cli}.launch_command must not hold control characters"
                 ));
             }
-            if settings.process_names.is_empty() || settings.process_names.iter().any(|name| name.trim().is_empty()) {
+            if !words_ok(&resolved.headless_args) {
+                return Err(format!(
+                    "runner.cli.{cli}.headless_args must not hold control characters"
+                ));
+            }
+            if resolved.process_names.is_empty() || resolved.process_names.iter().any(|name| name.trim().is_empty()) {
                 return Err(format!(
                     "runner.cli.{cli}.process_names must hold at least one non-empty name"
                 ));
             }
-        }
-        for (key, words) in [
-            ("runner.cli.claude.headless_args", &self.cli.claude.headless_args),
-            ("runner.cli.codex.headless_args", &self.cli.codex.headless_args),
-            ("runner.cli.opencode.headless_args", &self.cli.opencode.headless_args),
-            ("runner.cli.agy.headless_args", &self.cli.agy.headless_args),
-        ] {
-            if !words_ok(words) {
-                return Err(format!("{key} must not hold control characters"));
+            if resolved.binary.trim().is_empty() || resolved.binary.chars().any(char::is_control) {
+                return Err(format!(
+                    "runner.cli.{cli}.binary must be a program name or an absolute path"
+                ));
             }
         }
         if !(CODEX_PUSH_SETTLE_FLOOR_MS..=10_000).contains(&self.cli.codex.push_settle_ms) {
@@ -524,10 +744,6 @@ impl RunnerConfig {
         }
         for (key, binary) in [
             ("runner.tmux.binary", &tmux.binary),
-            ("runner.cli.claude.binary", &self.cli.claude.binary),
-            ("runner.cli.codex.binary", &self.cli.codex.binary),
-            ("runner.cli.opencode.binary", &self.cli.opencode.binary),
-            ("runner.cli.agy.binary", &self.cli.agy.binary),
             ("runner.mcp.server_binary", &self.mcp.server_binary),
         ] {
             if binary.trim().is_empty() || binary.chars().any(char::is_control) {
@@ -545,8 +761,10 @@ fn validate_sessions(sessions: &[SessionOverride]) -> Result<(), String> {
         if !canonical {
             return Err(format!("{at}.bot must be a bot id: a lower case, hyphenated UUID"));
         }
-        if !matches!(entry.cli.as_str(), "claude" | "codex" | "opencode" | "agy") {
-            return Err(format!("{at}.cli must be claude, codex, opencode or agy"));
+        if !is_valid_cli_name(&entry.cli) {
+            return Err(format!(
+                "{at}.cli must be 1 to {MAX_CLI_NAME_LEN} lowercase ASCII letters or digits"
+            ));
         }
         if entry.names.is_empty() || entry.names.len() > usize::from(super::tmux::MAX_POOL_MEMBERS) {
             return Err(format!(

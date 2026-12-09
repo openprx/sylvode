@@ -105,6 +105,23 @@ pub async fn create_workspace(
         ))
         .await?;
 
+    // Provision the workspace system root space up front so GET /spaces never performs writes.
+    let root_space_id = Uuid::new_v4();
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "INSERT INTO sv_spaces (\
+                id, workspace_id, parent_id, path, depth, node_kind, slug, name, icon, \
+                inherit_acl, is_system_root, region_code, default_locale, position, properties\
+             ) VALUES (\
+                $1, $2, NULL, ARRAY[$1]::uuid[], 0, 'workspace_root', '_root', 'Workspace Root', \
+                'workspace', true, true, 'global', NULL, 0, '{}'::jsonb\
+             ) ON CONFLICT DO NOTHING",
+            vec![root_space_id.into(), workspace_id.into()],
+        ))
+        .await?;
+
     Ok(ApiResponse::success(WorkspaceResponse {
         id: workspace_id,
         slug: req.slug,

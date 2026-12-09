@@ -5,6 +5,7 @@
 	import { locale, t } from 'svelte-i18n';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import X from '@lucide/svelte/icons/x';
 	import { authApi } from '../../api/auth';
 	import { apiClient } from '../../api/client';
 	import { toast } from '../../stores/toast';
@@ -92,11 +93,19 @@
 				blocked = null;
 			}
 		}
+		let lastSoundLoadAt = 0;
+		const SOUND_FOCUS_COOLDOWN_MS = 5 * 60_000;
 		async function loadSound() {
+			lastSoundLoadAt = Date.now();
 			const version = ++soundVersion;
 			const r = await authApi.getPreferences();
 			if (live() && soundVersion === version && r.code === 0 && r.data)
 				setSound(r.data.notification_prefs.plugin_sound ?? defaultSound);
+		}
+		function onWindowFocus() {
+			if (Date.now() - lastSoundLoadAt >= SOUND_FOCUS_COOLDOWN_MS) {
+				void loadSound();
+			}
 		}
 		const soundChannel = new BroadcastChannel('sv-plugin-sound:' + user);
 		soundChannel.onmessage = ({ data }) => {
@@ -111,8 +120,9 @@
 				setSound(data);
 			}
 		};
-		void loadSound();
-		window.addEventListener('focus', loadSound);
+		const PLUGIN_EVENTS_IDLE_DELAY_MS = 800;
+		let startTimer: ReturnType<typeof setTimeout> | undefined;
+		window.addEventListener('focus', onWindowFocus);
 		const tabs = coordinate({
 			user,
 			ws,
@@ -190,6 +200,7 @@
 			signal.addEventListener(
 				'abort',
 				() => {
+					clearTimeout(startTimer);
 					pause();
 					clearTimeout(suspendedTimer);
 					runtime.dispose();
@@ -200,7 +211,7 @@
 					clearInterval(sweep);
 					clearInterval(safety);
 					soundChannel.close();
-					window.removeEventListener('focus', loadSound);
+					window.removeEventListener('focus', onWindowFocus);
 					auth.removeEventListener('abort', end);
 					done();
 				},
@@ -208,46 +219,54 @@
 			)
 		);
 		auth.addEventListener('abort', end, { once: true });
-		if (live())
-			void holdLeader(
-				navigator.locks,
-				user,
-				ws,
-				signal,
-				async () => {
-					if (!live()) return;
-					tabs.elected();
-					sweep = setInterval(() => runtime.sweep(), 1000);
-					safety = setInterval(() => {
-						if (!online) return;
-						if (needsDiscovery) void discover();
-						else if (runtime.mounted) void recheck();
-					}, 60000);
-					void stream(ws, signal, {
-						connected: () => {
-							online = true;
-							void discover();
-						},
-						pause: () => {
-							online = false;
-							pause();
-							runtime.dispose();
-						},
-						revoked: tabs.revoked,
-						event(name, data) {
-							if (name === 'plugin_event' && data && typeof data === 'object')
-								runtime.receive(data as RecordEvent);
-							else if (name === 'bindings_changed') {
-								const b = data as { project_id: string; key: string; generation: number };
-								runtime.invalidate(b.project_id, b.key, b.generation);
+		if (live()) {
+			// Defer background plugin SSE and preference fetches so primary route API requests
+			// get uncontested HTTP/1.1 browser connection slots on initial load and workspace switch.
+			startTimer = setTimeout(() => {
+				startTimer = undefined;
+				if (!live()) return;
+				void loadSound();
+				void holdLeader(
+					navigator.locks,
+					user,
+					ws,
+					signal,
+					async () => {
+						if (!live()) return;
+						tabs.elected();
+						sweep = setInterval(() => runtime.sweep(), 1000);
+						safety = setInterval(() => {
+							if (!online) return;
+							if (needsDiscovery) void discover();
+							else if (runtime.mounted) void recheck();
+						}, 60000);
+						void stream(ws, signal, {
+							connected: () => {
+								online = true;
 								void discover();
-							} else if (name === 'reset' || name === 'resync') void discover(name === 'reset');
-						}
-					});
-					await stopped;
-				},
-				end
-			).catch(end);
+							},
+							pause: () => {
+								online = false;
+								pause();
+								runtime.dispose();
+							},
+							revoked: tabs.revoked,
+							event(name, data) {
+								if (name === 'plugin_event' && data && typeof data === 'object')
+									runtime.receive(data as RecordEvent);
+								else if (name === 'bindings_changed') {
+									const b = data as { project_id: string; key: string; generation: number };
+									runtime.invalidate(b.project_id, b.key, b.generation);
+									void discover();
+								} else if (name === 'reset' || name === 'resync') void discover(name === 'reset');
+							}
+						});
+						await stopped;
+					},
+					end
+				).catch(end);
+			}, PLUGIN_EVENTS_IDLE_DELAY_MS);
+		}
 		open = async (row) => {
 			if (!live() || !rows.includes(row)) return;
 			const answer = await check(row.notice.tuple);
@@ -276,6 +295,9 @@
 			Object.hasOwn(row.answer.values, key) ? row.answer.values[key] : ''
 		);
 	}
+	function dismiss(id: string) {
+		rows = rows.filter((r) => r.notice.id !== id);
+	}
 </script>
 
 <div hidden inert>
@@ -285,21 +307,40 @@
 	<aside
 		aria-label={$t('pluginEvents.tray')}
 		aria-live="polite"
-		class="fixed bottom-4 right-4 z-50 grid w-80 max-w-[90vw] gap-2"
+		class="fixed top-16 right-4 z-50 grid w-80 max-w-[90vw] gap-2"
 	>
 		{#each rows as row (row.notice.id)}
-			<button
-				class="rounded-float border border-overlay-line bg-overlay p-3 text-left text-support text-fg shadow-overlay"
-				onclick={() => open(row)}
+			<div
+				class="flex items-start gap-2 rounded-float border border-overlay-line bg-overlay p-2 text-support text-fg shadow-overlay"
+				data-plugin-notice={row.notice.id}
 			>
-				{#if row.notice.more}{$t('pluginEvents.more', { values: { plugin: row.notice.label } })}
-				{:else}<strong>{row.notice.label}</strong> · {copy(row, $locale)}{#if row.answer.title}<span
-							class="block text-meta text-fg-muted">{row.answer.title}</span
-						>{/if}{/if}
-			</button>
+				<button
+					type="button"
+					class="min-w-0 flex-1 rounded-control p-1 text-left text-support text-fg motion-safe:transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-focus"
+					onclick={() => open(row)}
+				>
+					{#if row.notice.more}{$t('pluginEvents.more', { values: { plugin: row.notice.label } })}
+					{:else}<strong>{row.notice.label}</strong> · {copy(
+							row,
+							$locale
+						)}{#if row.answer.title}<span class="block text-meta text-fg-muted"
+								>{row.answer.title}</span
+							>{/if}{/if}
+				</button>
+				<button
+					type="button"
+					class="grid size-7 shrink-0 place-items-center rounded-control text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+					aria-label={$t('pluginEvents.dismiss')}
+					data-plugin-notice-dismiss
+					onclick={() => dismiss(row.notice.id)}
+				>
+					<X size={14} aria-hidden="true" />
+				</button>
+			</div>
 		{/each}
 		{#if blocked}<button
-				class="rounded-control border border-line bg-raised p-2 text-support text-fg underline"
+				type="button"
+				class="rounded-control border border-line bg-raised p-2 text-support text-fg underline hover:bg-surface"
 				onclick={enableSound}>{$t('pluginEvents.blocked')}</button
 			>{/if}
 	</aside>

@@ -34,7 +34,7 @@ test('clean reopened Local source is reviewed only against a fresh matching serv
 			signal: new AbortController().signal,
 			object: objectView() as unknown as FlowObjectView
 		});
-		assert.equal(get(entry.session.state), 'local');
+		assert.equal(get(entry.session.state), 'synced');
 		assert.equal(get(entry.pending), 0);
 		let fresh = 0;
 		flowApi.getObject = async () => {

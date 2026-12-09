@@ -706,6 +706,15 @@ async fn a_failing_hint_trigger_cannot_fail_the_domain_write() {
     let db = &scratch.db;
     let tenant = seed_tenant(db, "fail").await;
     let item = seed_work_item(db, &tenant, "survivor").await;
+    // Migration 0186's `trg_sv_links_cleanup_work_items` is a domain orphan-link cleanup trigger
+    // (not a best-effort hint trigger) that also queries `projects` on DELETE; disable it so
+    // renaming `projects` isolates hint-trigger failure handling.
+    exec(
+        db,
+        "ALTER TABLE work_items DISABLE TRIGGER trg_sv_links_cleanup_work_items",
+        vec![],
+    )
+    .await;
     // The trigger functions look the workspace up in `projects`; with the table renamed the
     // lookup raises inside the function, which must be swallowed.
     exec(db, "ALTER TABLE projects RENAME TO projects_renamed", vec![]).await;

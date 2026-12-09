@@ -53,7 +53,11 @@
 				allowed.mode === 'same_workspace'
 					? visible.filter((workspace) => workspace.id === allowed.workspaceId)
 					: visible;
-			destination = defaultConversionDestination(allowed, source.data.workspace_id, workspaces);
+			const routeWorkspaceId = (page.params as { workspaceId?: string }).workspaceId;
+			destination =
+				routeWorkspaceId && workspaces.some((workspace) => workspace.id === routeWorkspaceId)
+					? routeWorkspaceId
+					: defaultConversionDestination(allowed, source.data.workspace_id, workspaces);
 		} catch {
 			if (current === generation) failed = true;
 		} finally {

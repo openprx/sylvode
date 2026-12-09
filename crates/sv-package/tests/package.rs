@@ -485,3 +485,217 @@ fn site_bindings_pack_and_validate() {
     app["kind"] = json!("plugin");
     assert_eq!(code(pack(app, &app_contents, &key())), bad);
 }
+
+#[test]
+fn display_map_supports_up_to_32_bcp47_locales() {
+    let locales_19 = [
+        ("en", "Done"),
+        ("zh", "完成"),
+        ("zh-CN", "已完成"),
+        ("zh-TW", "已完成"),
+        ("zh-Hans", "完成"),
+        ("zh-Hant", "完成"),
+        ("ja", "完了"),
+        ("ko", "완료"),
+        ("es", "Hecho"),
+        ("es-419", "Listo"),
+        ("fr", "Terminé"),
+        ("de", "Erledigt"),
+        ("pt-BR", "Concluído"),
+        ("ru", "Готово"),
+        ("ar", "مكتمل"),
+        ("hi", "पूर्ण"),
+        ("id", "Selesai"),
+        ("vi", "Hoàn tất"),
+        ("th", "เสร็จสิ้น"),
+    ];
+    let name_map: serde_json::Map<String, Value> =
+        locales_19.iter().map(|(k, v)| ((*k).to_owned(), json!(v))).collect();
+    let mut s = states();
+    s[1]["name"] = Value::Object(name_map);
+    assert!(packs(&json!({"workflow_states": s})), "19 BCP-47 locales must pack");
+
+    // 32 locales (including `en`) passes; 33 fails.
+    let mut map_32 = serde_json::Map::new();
+    map_32.insert("en".into(), json!("Done"));
+    for i in 0..31_u32 {
+        let a = char::from(b'a' + u8::try_from(i / 26).unwrap());
+        let b = char::from(b'a' + u8::try_from(i % 26).unwrap());
+        map_32.insert(format!("{a}{b}-US"), json!(format!("Done {i}")));
+    }
+    let mut s32 = states();
+    s32[1]["name"] = Value::Object(map_32.clone());
+    assert!(packs(&json!({"workflow_states": s32})), "32 locales must pack");
+
+    map_32.insert("zz-GB".into(), json!("Overflow"));
+    let mut s33 = states();
+    s33[1]["name"] = Value::Object(map_32);
+    assert!(!packs(&json!({"workflow_states": s33})), "33 locales must be refused");
+
+    // Invalid BCP-47 tags refused.
+    for bad_tag in ["en_US", "EN", "zh-hans", "es-41", "es-4190", "english"] {
+        let mut sb = states();
+        sb[1]["name"] = json!({"en": "Done", bad_tag: "X"});
+        assert!(!packs(&json!({"workflow_states": sb})), "bad tag {bad_tag}");
+    }
+}
+
+#[test]
+fn manifest_regions_and_locales_are_validated() {
+    let mut m = manifest();
+    m["regions"] = json!(["global", "cn", "eu", "na", "sea", "mena", "latam", "jp", "kr"]);
+    m["locales"] = json!([
+        "en", "zh", "zh-TW", "zh-Hans", "zh-Hant", "es-419", "ja", "ko", "es", "fr", "de", "pt-BR", "ru", "ar", "hi",
+        "id", "vi", "th"
+    ]);
+    let bytes = pack(m.clone(), &contents(), &key()).expect("valid regions & locales");
+    let pkg = unpack(&bytes, &Limits::default()).expect("unpack");
+    assert_eq!(pkg.manifest.regions.len(), 9);
+    assert_eq!(pkg.manifest.locales.len(), 18);
+
+    // Invalid region rejected
+    let mut bad_region = m.clone();
+    bad_region["regions"] = json!(["global", "mars"]);
+    assert_eq!(code(pack(bad_region, &contents(), &key())), ErrorCode::ManifestInvalid);
+
+    // Duplicate region rejected
+    let mut dup_region = m.clone();
+    dup_region["regions"] = json!(["eu", "eu"]);
+    assert_eq!(code(pack(dup_region, &contents(), &key())), ErrorCode::ManifestInvalid);
+
+    // Invalid locale tag rejected
+    let mut bad_locale = m.clone();
+    bad_locale["locales"] = json!(["en", "zh_CN"]);
+    assert_eq!(code(pack(bad_locale, &contents(), &key())), ErrorCode::ManifestInvalid);
+
+    // Duplicate locale rejected
+    let mut dup_locale = m;
+    dup_locale["locales"] = json!(["en", "en"]);
+    assert_eq!(code(pack(dup_locale, &contents(), &key())), ErrorCode::ManifestInvalid);
+
+    // Summary accepts es-419 and zh-Hans
+    let mut multi_summary = manifest();
+    multi_summary["summary"] = json!({"en": "Sample", "zh-Hans": "示例", "es-419": "Muestra"});
+    assert!(pack(multi_summary, &contents(), &key()).is_ok());
+}
+
+#[test]
+fn external_locale_bundles_are_validated() {
+    let mut c = contents();
+    c.insert(
+        "locales/zh-TW.json".into(),
+        r#"{"title":"範例","nested":{"save":"儲存"}}"#.as_bytes().to_vec(),
+    );
+    c.insert(
+        "locales/es-419.json".into(),
+        br#"{"title":"Ejemplo","nested":{"save":"Guardar"}}"#.to_vec(),
+    );
+    c.insert(
+        "locales/ar.json".into(),
+        "{\"title\":\"مثال\",\"nested\":{\"save\":\"حفظ\"}}".as_bytes().to_vec(),
+    );
+    let k = key();
+    let bytes = pack(manifest(), &c, &k).expect("pack with locale bundles");
+    let pkg = unpack(&bytes, &Limits::default()).expect("unpack");
+    let verified = pkg.verify_with_key(&sv_package::public_key(&k)).expect("verify");
+    assert!(verified.files.contains_key("locales/zh-TW.json"));
+    assert!(verified.files.contains_key("locales/es-419.json"));
+    assert!(verified.files.contains_key("locales/ar.json"));
+
+    // Invalid locale filename / path traversal rejected
+    for bad_path in [
+        "locales/../evil.json",
+        "locales/nested/en.json",
+        "locales/bad_tag.json",
+        "locales/EN.json",
+        "locales/en.txt",
+    ] {
+        let mut bc = contents();
+        bc.insert(bad_path.into(), br#"{"ok":"yes"}"#.to_vec());
+        assert!(pack(manifest(), &bc, &key()).is_err(), "bad path {bad_path}");
+
+        // Also rejected when injected directly into zip
+        let injected = rewrite(&bytes, |e| e.push((bad_path.to_owned(), br#"{"ok":"yes"}"#.to_vec())));
+        assert_eq!(
+            code(unpack(&injected, &Limits::default())),
+            ErrorCode::PathInvalid,
+            "{bad_path}"
+        );
+    }
+
+    // Non-object root or invalid JSON rejected
+    for bad_json in [b"not json".as_slice(), b"[]".as_slice(), b"{\"a\":123}".as_slice()] {
+        let mut bc = contents();
+        bc.insert("locales/ja.json".into(), bad_json.to_vec());
+        assert_eq!(code(pack(manifest(), &bc, &key())), ErrorCode::ManifestInvalid);
+    }
+
+    // Nesting depth > 8 rejected (depth 8 passes, depth 9 fails)
+    let mut ok_depth = contents();
+    ok_depth.insert(
+        "locales/ja.json".into(),
+        br#"{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":"ok"}}}}}}}}"#.to_vec(),
+    );
+    assert!(pack(manifest(), &ok_depth, &key()).is_ok(), "depth 8 must pass");
+
+    let mut deep = contents();
+    deep.insert(
+        "locales/ja.json".into(),
+        br#"{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":{"i":"too deep"}}}}}}}}}"#.to_vec(),
+    );
+    assert_eq!(code(pack(manifest(), &deep, &key())), ErrorCode::ManifestInvalid);
+
+    // Oversized locale file (> 256 KiB) rejected
+    let mut big = contents();
+    let payload = format!("{{\"k\":\"{}\"}}", "a".repeat(256 * 1024));
+    big.insert("locales/fr.json".into(), payload.into_bytes());
+    assert_eq!(code(pack(manifest(), &big, &key())), ErrorCode::TooLarge);
+
+    // More than 32 locale files rejected
+    let mut many = contents();
+    for i in 0..33_u32 {
+        let a = char::from(b'a' + u8::try_from(i / 26).unwrap());
+        let b = char::from(b'a' + u8::try_from(i % 26).unwrap());
+        many.insert(format!("locales/{a}{b}-US.json"), br#"{"ok":"1"}"#.to_vec());
+    }
+    assert_eq!(code(pack(manifest(), &many, &key())), ErrorCode::ManifestInvalid);
+
+    // L1: Prototype-pollution keys (`__proto__`, `constructor`, `prototype`) in locale JSON rejected
+    for proto_json in [
+        br#"{"__proto__":{"polluted":"yes"}}"#.as_slice(),
+        br#"{"nested":{"constructor":"bad"}}"#.as_slice(),
+        br#"{"nested":{"prototype":{"x":"y"}}}"#.as_slice(),
+    ] {
+        let mut bc = contents();
+        bc.insert("locales/de.json".into(), proto_json.to_vec());
+        assert_eq!(code(pack(manifest(), &bc, &key())), ErrorCode::ManifestInvalid);
+    }
+}
+
+#[test]
+fn existing_manifests_omit_empty_stage2_fields_on_round_trip() {
+    let bytes = pack(manifest(), &contents(), &key()).expect("pack");
+    let pkg = unpack(&bytes, &Limits::default()).expect("unpack");
+    assert!(pkg.manifest.egress.is_empty());
+    assert!(pkg.manifest.config_schema.is_none());
+    assert!(pkg.manifest.secrets.is_empty());
+    assert!(pkg.manifest.jobs.is_empty());
+    assert!(pkg.manifest.providers.is_empty());
+    assert!(pkg.manifest.payment_provider.is_none());
+
+    let serialized = serde_json::to_value(&pkg.manifest).expect("serialize");
+    let obj = serialized.as_object().expect("object");
+    for field in [
+        "egress",
+        "config_schema",
+        "secrets",
+        "jobs",
+        "providers",
+        "payment_provider",
+    ] {
+        assert!(
+            !obj.contains_key(field),
+            "empty stage 2 field `{field}` must be omitted from serialized manifest"
+        );
+    }
+}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { t } from 'svelte-i18n';
+	import X from '@lucide/svelte/icons/x';
 	import { tooltip } from '../../ui/tooltip/tooltip';
 	import { uid } from '../../ui/foundations/ids';
 	import { glyphFor } from './glyphs';
@@ -14,9 +16,18 @@
 		tabindex?: 0 | -1;
 		/** Called for a plain click on a link; the handler may call `preventDefault()`. */
 		onactivate?: (item: RailItemModel, event: MouseEvent) => void;
+		/** Quick unpin button shown on hover for rail shortcuts. */
+		onremove?: (id: string) => void;
 	}
 
-	let { item, layout = 'rail', columnExpanded, tabindex = 0, onactivate }: Props = $props();
+	let {
+		item,
+		layout = 'rail',
+		columnExpanded,
+		tabindex = 0,
+		onactivate,
+		onremove
+	}: Props = $props();
 
 	const reasonId = uid('rail-reason');
 	const Glyph = $derived(glyphFor(item.glyph));
@@ -27,6 +38,18 @@
 			: { 'data-rail-shortcut': item.id, 'data-shortcut-kind': item.shortcutKind }
 	);
 	const named = $derived(item.accessibleName !== item.label);
+	const toggleHint = $derived(
+		isDestination && item.selected && columnExpanded !== undefined
+			? $t(columnExpanded ? 'shell.column.collapse' : 'shell.column.expand')
+			: null
+	);
+	const tipText = $derived.by(() => {
+		const base = item.tooltip ?? item.label;
+		return toggleHint ? `${base} · ${toggleHint}` : base;
+	});
+	const canQuickRemove = $derived(
+		item.kind === 'shortcut' && layout === 'rail' && typeof onremove === 'function'
+	);
 
 	function click(event: MouseEvent) {
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
@@ -55,36 +78,101 @@
 {/snippet}
 
 {#if item.href}
-	<a
-		class="rail-item layout-{layout}"
-		href={item.href}
-		{...dataAttrs}
-		{tabindex}
-		aria-current={item.selected ? 'page' : undefined}
-		aria-expanded={item.selected && columnExpanded !== undefined ? columnExpanded : undefined}
-		aria-label={named ? item.accessibleName : undefined}
-		onclick={click}
-		use:tooltip={{ text: item.label }}
-	>
-		{@render face()}
-	</a>
+	<div class="rail-tile" class:with-remove={canQuickRemove}>
+		<a
+			class="rail-item layout-{layout}"
+			href={item.href}
+			{...dataAttrs}
+			{tabindex}
+			aria-current={item.selected ? 'page' : undefined}
+			aria-expanded={item.selected && columnExpanded !== undefined ? columnExpanded : undefined}
+			aria-label={named ? item.accessibleName : undefined}
+			onclick={click}
+			use:tooltip={{ text: tipText }}
+		>
+			{@render face()}
+		</a>
+		{#if canQuickRemove}
+			<button
+				type="button"
+				class="quick-remove"
+				aria-label={$t('shell.rail.unpinShortcut', { values: { label: item.label } })}
+				title={$t('shell.rail.unpinShortcut', { values: { label: item.label } })}
+				onclick={(e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					onremove?.(item.id);
+				}}
+			>
+				<X size={11} aria-hidden="true" />
+			</button>
+		{/if}
+	</div>
 {:else}
 	<!-- Unavailable: visible in the disabled colour, not a link; the reason is its description. -->
-	<button
-		type="button"
-		class="rail-item layout-{layout} unavailable"
-		aria-disabled="true"
-		{...dataAttrs}
-		{tabindex}
-		aria-describedby={reasonId}
-		use:tooltip={{ text: item.unavailableReason ?? '' }}
-	>
-		{@render face()}
-		<span id={reasonId} class="reason">{item.unavailableReason}</span>
-	</button>
+	<div class="rail-tile" class:with-remove={canQuickRemove}>
+		<button
+			type="button"
+			class="rail-item layout-{layout} unavailable"
+			aria-disabled="true"
+			{...dataAttrs}
+			{tabindex}
+			aria-describedby={reasonId}
+			use:tooltip={{ text: item.unavailableReason ?? '' }}
+		>
+			{@render face()}
+			<span id={reasonId} class="reason">{item.unavailableReason}</span>
+		</button>
+		{#if canQuickRemove}
+			<button
+				type="button"
+				class="quick-remove"
+				aria-label={$t('shell.rail.unpinShortcut', { values: { label: item.label } })}
+				title={$t('shell.rail.unpinShortcut', { values: { label: item.label } })}
+				onclick={(e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					onremove?.(item.id);
+				}}
+			>
+				<X size={11} aria-hidden="true" />
+			</button>
+		{/if}
+	</div>
 {/if}
 
 <style>
+	.rail-tile {
+		position: relative;
+		display: inline-flex;
+		flex: none;
+	}
+	.quick-remove {
+		position: absolute;
+		inset-block-start: -4px;
+		inset-inline-end: -4px;
+		display: grid;
+		place-items: center;
+		width: 18px;
+		height: 18px;
+		padding: 0;
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-full);
+		background: var(--rf-surface-white);
+		color: var(--rf-secondary);
+		cursor: pointer;
+		opacity: 0;
+		pointer-events: none;
+	}
+	.rail-tile.with-remove:hover .quick-remove,
+	.rail-tile.with-remove:focus-within .quick-remove {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	.quick-remove:hover {
+		background: var(--rf-hover-rail);
+		color: var(--rf-text);
+	}
 	.rail-item {
 		position: relative;
 		padding: 0;

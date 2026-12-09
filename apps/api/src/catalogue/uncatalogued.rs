@@ -20,6 +20,7 @@ pub static UNCATALOGUED: &[&str] = &[
     "/api/v1/oauth/token",
     "/api/v1/oauth/revoke",
     "/api/v1/oauth/events/stream",
+    "/api/v1/oauth/actions/execute",
     "/api/v1/oauth/internal/token-context",
     "/api/v1/oauth/connection",
     "/api/v1/me/connected-apps",
@@ -34,6 +35,7 @@ pub static UNCATALOGUED: &[&str] = &[
 /// The sources of the OAuth files that register routes; `every_oauth_route_file_is_scanned` keeps
 /// the list complete.
 pub const OAUTH_SOURCES: &[(&str, &str)] = &[
+    ("actions.rs", include_str!("../oauth/actions.rs")),
     ("authorize.rs", include_str!("../oauth/authorize.rs")),
     ("delegated.rs", include_str!("../oauth/delegated.rs")),
     ("internal.rs", include_str!("../oauth/internal.rs")),

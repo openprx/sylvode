@@ -122,6 +122,81 @@ export function replayStatus(result: Draft['result']): number | null {
 	return typeof status === 'number' ? status : null;
 }
 
+export interface HeldBodyEntry {
+	key: string;
+	label: string;
+	value: string;
+	redacted: boolean;
+}
+
+const SECRET_KEY_RE = /(password|secret|token|api_?key|private_?key|credential)/i;
+
+function humanizeFieldKey(key: string): string {
+	const spaced = key
+		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+		.replace(/[_-]+/g, ' ')
+		.trim();
+	if (!spaced) return key;
+	return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function formatHeldValue(value: unknown): string {
+	if (value === null || value === undefined) return '—';
+	if (typeof value === 'string') return value === '' ? '—' : value;
+	if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+	if (Array.isArray(value)) {
+		if (value.length === 0) return '[]';
+		const allPrimitive = value.every(
+			(item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean'
+		);
+		if (allPrimitive) {
+			const shown = value.slice(0, 6).map(String).join(', ');
+			return value.length > 6 ? `${shown} (+${value.length - 6})` : shown;
+		}
+		return JSON.stringify(value);
+	}
+	return JSON.stringify(value);
+}
+
+/**
+ * Parses a held bot write's JSON body into human-readable top-level key/value entries.
+ * Returns null if the body is empty, invalid JSON, or not a plain JSON object.
+ */
+export function heldBodyEntries(body: string | null): HeldBodyEntry[] | null {
+	if (!body) return null;
+	try {
+		const parsed: unknown = JSON.parse(body);
+		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+		const entries = Object.entries(parsed as Record<string, unknown>);
+		if (entries.length === 0) return null;
+		return entries.map(([key, raw]) => {
+			const redacted = SECRET_KEY_RE.test(key) || raw === '[REDACTED]';
+			return {
+				key,
+				label: humanizeFieldKey(key),
+				value: redacted ? '' : formatHeldValue(raw),
+				redacted
+			};
+		});
+	} catch {
+		return null;
+	}
+}
+
+export function httpMethodTone(method: string): Tone {
+	switch (method.toUpperCase()) {
+		case 'DELETE':
+			return 'danger';
+		case 'POST':
+			return 'success';
+		case 'PUT':
+		case 'PATCH':
+			return 'warning';
+		default:
+			return 'neutral';
+	}
+}
+
 /** What a reviewer checks first in a package upload draft: the package and who signed it. */
 export interface UploadFacts {
 	packageKey: string;

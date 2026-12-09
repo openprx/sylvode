@@ -151,10 +151,17 @@ fn flow_collection_forms_tables_untouched_scans_executable_sql_paths() {
         let source = normalized_non_comment_source(&source);
         let normalized_sql = source.replace('"', "");
         let forms_writer = allowed_forms_writers.contains(&relative.as_str());
-        // Owner assignment and computed-field schema updates write only native records.
+        // Owner assignment, computed-field schema updates, GDPR erasure metadata redaction
+        // (`gdpr.rs` redacts `source` provenance scoped to `(workspace_id, created_by)`), and
+        // delegated OAuth one-tap record transitions (`oauth/actions.rs` bumps `updated_at` after
+        // running the native `relation_v2` transition pipeline) write only native `form_records`
+        // rows.
         let record_writer = matches!(
             relative.as_str(),
-            "apps/api/src/forms/relation_v2/owner.rs" | "apps/api/src/forms/relation_v2/computed.rs"
+            "apps/api/src/forms/relation_v2/owner.rs"
+                | "apps/api/src/forms/relation_v2/computed.rs"
+                | "apps/api/src/enterprise/gdpr.rs"
+                | "apps/api/src/oauth/actions.rs"
         );
         for table in forbidden_forms {
             if !(forms_writer || record_writer && table == "form_records") {

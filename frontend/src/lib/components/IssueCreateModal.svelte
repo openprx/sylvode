@@ -284,7 +284,7 @@
 
 	function getMemberOptionLabel(member: WorkspaceMember): string {
 		const base = member.name || member.email;
-		return member.entity_type === 'bot' ? `[Bot] ${base}` : base;
+		return member.entity_type === 'bot' ? `${base} (${get(t)('admin.botBadge')})` : base;
 	}
 </script>
 

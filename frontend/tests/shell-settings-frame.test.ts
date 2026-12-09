@@ -72,40 +72,30 @@ suite.check('groups by viewer: member, workspace admin, instance admin, personal
 	);
 	assertDeepEqual(
 		groupIds({ scope: 'personal', workspaceRole: 'owner' }),
-		['account', 'workspace'],
-		'personal scope: workspace group is the prompt'
+		['account'],
+		'personal scope omits duplicate workspace chooser group'
 	);
-	const personal = settingsNavModel(
-		buildSettingsViewer(input({ scope: 'personal' })),
-		ctx('/settings')
-	).find((g) => g.id === 'workspace');
-	assertEqual(personal?.chooseWorkspace, true, 'choose a workspace prompt');
-	assertEqual(personal?.sections.length, 0, 'no sections in personal scope');
 });
 
-suite.check(
-	'account sections: profile, my plugins, Flow packages only when personal Flow exists',
-	() => {
-		const sections = (personalFlow: boolean) => {
-			const i = input({ personalFlow });
-			return settingsNavModel(buildSettingsViewer(i), i.ctx)[0].sections;
-		};
-		assertDeepEqual(
-			sections(false).map((s) => s.id),
-			['profile', 'plugins'],
-			'without Flow'
-		);
-		const withFlow = sections(true);
-		assertDeepEqual(
-			withFlow.map((s) => s.id),
-			['profile', 'plugins', 'flow-packages'],
-			'with Flow'
-		);
-		assertEqual(withFlow[1].href, '/plugins', 'plugin library URL unchanged');
-		assertEqual(withFlow[2].external, true, 'Flow packages leaves settings');
-		assertEqual(withFlow[2].href, '/flow/package', 'Flow packages URL unchanged');
-	}
-);
+suite.check('account sections: profile, and Flow packages only when personal Flow exists', () => {
+	const sections = (personalFlow: boolean) => {
+		const i = input({ personalFlow });
+		return settingsNavModel(buildSettingsViewer(i), i.ctx)[0].sections;
+	};
+	assertDeepEqual(
+		sections(false).map((s) => s.id),
+		['profile'],
+		'without Flow'
+	);
+	const withFlow = sections(true);
+	assertDeepEqual(
+		withFlow.map((s) => s.id),
+		['profile', 'flow-packages'],
+		'with Flow'
+	);
+	assertEqual(withFlow[1].external, true, 'Flow packages leaves settings');
+	assertEqual(withFlow[1].href, '/flow/package', 'Flow packages URL unchanged');
+});
 
 suite.check('workspace sections and the instance sections keep their URLs', () => {
 	const i = input({ user: user('admin'), workspaceRole: 'owner' });
@@ -117,13 +107,13 @@ suite.check('workspace sections and the instance sections keep their URLs', () =
 		[
 			`/workspace/${W}/settings`,
 			`/workspace/${W}/members`,
+			`/workspace/${W}/settings/drafts`,
 			`/workspace/${W}/webhooks`,
 			`/workspace/${W}/connections`,
 			`/workspace/${W}/workflows`,
 			`/workspace/${W}/settings/flow`,
 			`/workspace/${W}/settings/navigation`,
-			`/workspace/${W}/settings/installations`,
-			`/workspace/${W}/settings/drafts`
+			`/workspace/${W}/settings/installations`
 		],
 		'workspace hrefs'
 	);
@@ -142,7 +132,7 @@ suite.check('current section from the route', () => {
 			.join(',');
 	};
 	assertEqual(selected('/settings'), 'account/profile', 'profile');
-	assertEqual(selected('/plugins/creator'), 'account/plugins', 'creator belongs to My plugins');
+	assertEqual(selected('/plugins/creator'), '', 'retired legacy plugins route is not listed');
 	assertEqual(selected(`/workspace/${W}/settings`), 'workspace/general', 'general');
 	assertEqual(
 		selected(`/workspace/${W}/settings/flow/operations`),
@@ -167,10 +157,21 @@ suite.check('project settings: the project group only, for owners and admins', (
 	assertEqual(model[0].caption, 'Core', 'project name as caption');
 	assertEqual(
 		model[0].sections[0].href,
-		`/workspace/${W}/projects/p1/settings/plugins`,
-		'plugins section'
+		`/workspace/${W}/projects/p1/settings`,
+		'general is first section'
 	);
-	assertEqual(model[0].sections[0].selected, true, 'plugins selected');
+	const plugins = model[0].sections.find((s) => s.id === 'plugins');
+	assertEqual(plugins?.href, `/workspace/${W}/projects/p1/settings/plugins`, 'plugins section');
+	assertEqual(plugins?.selected, true, 'plugins selected');
+
+	const rulesPath = `/workspace/${W}/projects/p1/settings/alert-rules`;
+	const rulesModel = settingsNavModel(
+		buildSettingsViewer(input({ ctx: ctx(rulesPath), workspaceRole: 'admin' })),
+		ctx(rulesPath)
+	);
+	const alerts = rulesModel[0].sections.find((s) => s.id === 'inbound-sources');
+	assertEqual(alerts?.selected, true, 'alert-rules highlights the unified alerts section');
+
 	const member = input({ ctx: ctx(path), workspaceRole: 'member' });
 	assertEqual(
 		settingsNavModel(buildSettingsViewer(member), member.ctx).length,
@@ -179,11 +180,21 @@ suite.check('project settings: the project group only, for owners and admins', (
 	);
 });
 
-suite.check('close target: stored return URL, else Home root', () => {
+suite.check('close target: stored return URL, workspace scope switch, else Home root', () => {
 	assertEqual(
 		closeTarget('/workspace/w1/projects?x=1'),
 		'/workspace/w1/projects?x=1',
 		'return URL'
+	);
+	assertEqual(
+		closeTarget('/workspace/w1/projects?x=1', '/workspace', 'w1'),
+		'/workspace/w1/projects?x=1',
+		'same workspace scope keeps stored return URL'
+	);
+	assertEqual(
+		closeTarget('/workspace/w1/projects?x=1', '/workspace', 'w2'),
+		'/workspace/w2',
+		'different workspace scope targets the new workspace home'
 	);
 	assertEqual(closeTarget(null), '/workspace', 'fallback');
 	assertEqual(closeTarget(''), '/workspace', 'empty');
@@ -230,23 +241,31 @@ await suite.checkAsync(
 			'members is current'
 		);
 		assert(html.includes('data-shell="close-settings"'), 'close button');
+		const closeBtn = /<button[^>]*data-shell="close-settings"[^>]*>/.exec(html)?.[0] ?? '';
+		assert(
+			!closeBtn.includes('aria-label='),
+			'close button uses visible text without conflicting aria-label'
+		);
 		assert(html.includes('shell.settings.leavesSettings'), 'external link says it leaves settings');
 		assertEqual(
 			count(html, /<a [^>]*data-settings-section/g),
-			3 + 9 + 3,
+			2 + 9 + 3,
 			'every section is a link'
 		);
 	}
 );
 
 await suite.checkAsync(
-	'markup: a member sees Account only; personal scope shows the workspace prompt',
+	'markup: a member sees Account only; personal scope shows switcher without duplicate chooser row',
 	async () => {
 		const member = await render({ workspaceRole: 'member' });
 		assertEqual(count(member, /<h2 /g), 1, 'one heading');
 		assert(!member.includes('data-settings-group="workspace"'), 'no workspace group');
+		assert(member.includes('data-settings-non-admin'), 'non-admin workspace note shown');
+		assert(member.includes('data-shell="settings-workspace-switcher"'), 'workspace switcher shown');
 		const personal = await render({ scope: 'personal' });
-		assert(personal.includes('data-settings-choose'), 'choose a workspace');
+		assert(personal.includes('data-shell="settings-workspace-switcher"'), 'top switcher shown');
+		assert(!personal.includes('data-settings-choose'), 'no duplicate chooser row');
 		assert(!personal.includes('data-settings-section="members"'), 'no workspace sections');
 	}
 );

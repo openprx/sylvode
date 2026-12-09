@@ -372,6 +372,15 @@ export const RECEIPT_MODE_KEYS: Readonly<Record<'dry_run' | 'execute', string>> 
 	execute: 'flow.operations.receipt.modeExecute'
 };
 
+export const RECEIPT_STATUS_KEYS: Readonly<Record<string, string>> = {
+	planned: 'flow.operations.receipt.statusValue.planned',
+	completed: 'flow.operations.receipt.statusValue.completed',
+	ok: 'flow.operations.receipt.statusValue.ok',
+	failed: 'flow.operations.receipt.statusValue.failed',
+	running: 'flow.operations.receipt.statusValue.running',
+	pending: 'flow.operations.receipt.statusValue.pending'
+};
+
 export const RECEIPT_SCOPE_KEYS: Readonly<Record<'document' | 'object', string>> = {
 	document: 'flow.operations.receipt.scope.document',
 	object: 'flow.operations.receipt.scope.object'

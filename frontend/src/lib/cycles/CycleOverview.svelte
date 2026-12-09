@@ -3,7 +3,6 @@
 <script lang="ts">
 	import { t } from 'svelte-i18n';
 	import type { Sprint } from '#lib/api/sprints.js';
-	import ProgressBar from '#lib/ui/progress-bar/ProgressBar.svelte';
 	import type { Stats } from './page-api';
 
 	let { cycle, stats }: { cycle: Sprint; stats: Stats } = $props();
@@ -27,45 +26,41 @@
 </script>
 
 <section class="grid gap-5">
-	<div class="grid gap-3">
-		<ProgressBar
-			label={$t('cyclePage.progress')}
-			value={stats.completion_pct}
-			valueText={$t('cycles.completedLabel', {
-				values: { done: stats.completed, total: stats.completed + stats.remaining }
-			})}
-		/>
-		<p class="flex flex-wrap items-center gap-2">
-			<span
-				class="rounded-sm px-2 py-1 font-medium"
-				class:bg-success-soft={stats.health === 'on_track'}
-				class:bg-warning-soft={stats.health === 'at_risk'}
-				class:bg-danger-soft={stats.health === 'off_track'}>{$t('cyclePage.' + stats.health)}</span
-			>
-			<span class="text-fg-muted"
-				>{$t('cyclePage.healthReason', {
-					values: { remaining: stats.remaining, days: stats.days_left }
-				})}</span
-			>
-		</p>
-	</div>
+	<p class="flex flex-wrap items-center gap-2 text-support">
+		<span
+			class="rounded-control px-2 py-0.5 text-meta font-medium text-fg"
+			class:bg-success-soft={stats.health === 'on_track'}
+			class:bg-warning-soft={stats.health === 'at_risk'}
+			class:bg-danger-soft={stats.health === 'off_track'}>{$t('cyclePage.' + stats.health)}</span
+		>
+		<span class="text-fg-muted"
+			>{$t('cyclePage.healthReason', {
+				values: { remaining: stats.remaining, days: stats.days_left }
+			})}</span
+		>
+	</p>
 	<dl
-		class="grid grid-cols-2 gap-px overflow-hidden rounded-sm border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
+		class="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
 	>
 		{#each tiles as tile (tile)}<div class="bg-raised p-3">
-				<dt class="text-sm text-fg-muted">{$t('cyclePage.' + tile)}</dt>
-				<dd class="mt-1 text-xl font-semibold tabular-nums">{stats[tile]}</dd>
+				<dt class="text-support text-fg-muted">{$t('cyclePage.' + tile)}</dt>
+				<dd class="mt-1 text-title font-semibold tabular-nums">{stats[tile]}</dd>
 			</div>{/each}
 	</dl>
-	<figure class="grid gap-2 rounded-sm border border-line p-4">
+	<figure class="grid gap-2 rounded-card border border-line p-4">
 		<figcaption class="font-semibold">{$t('cyclePage.chart')}</figcaption>
 		{#if points.length}
-			<div class="flex flex-wrap gap-4 text-sm">
+			<div class="flex flex-wrap gap-4 text-support">
 				{#each ['scope', 'remaining', 'ideal'] as kind (kind)}<span class="key"
 						><i class={kind}></i>{$t('cyclePage.' + kind)}</span
 					>{/each}
 			</div>
-			<svg viewBox="0 0 452 130" class="w-full" role="img" aria-label={$t('cyclePage.chart')}>
+			<svg
+				viewBox="0 0 452 130"
+				class="w-full max-w-2xl"
+				role="img"
+				aria-label={$t('cyclePage.chart')}
+			>
 				{#each [max, 0] as tick (tick)}<line
 						x1="34"
 						x2="438"
@@ -143,7 +138,7 @@
 	}
 	text {
 		fill: var(--rf-secondary);
-		font-size: 10px;
+		font-size: var(--rf-size-caption);
 	}
 	th,
 	td {

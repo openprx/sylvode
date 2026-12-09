@@ -22,11 +22,12 @@
 	// and ArrowRight while lifted stay sibling-only and announce that they cannot change parent.
 	// Outside lift mode they are the ordinary treeitem collapse and expand gesture.
 
-	import { getContext, onDestroy, onMount } from 'svelte';
+	import { getContext, onDestroy, onMount, tick, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { goto } from '$app/navigation';
 	import { t } from 'svelte-i18n';
-	import { ChevronDown, ChevronRight } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Plus, Ellipsis } from '@lucide/svelte';
+	import { toast } from '#lib/stores/toast.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import Menu from '#lib/ui/menu/Menu.svelte';
 	import MenuItem from '#lib/ui/menu/MenuItem.svelte';
@@ -84,21 +85,46 @@
 	let { scopeId, selectedObjectId, integrationWorkspaceId }: Props = $props();
 
 	let placements = $state<import('#lib/flow/navigator-placements.js').NavigatorPlacement[]>([]);
-	let refreshingNavigator = $state(false);
 	let navigatorFailureKey = $state<string | null>(null);
 	let confirmingPlacement = $state<string | null>(null);
 	let removingPlacement = $state(false);
-	async function refreshNavigator(): Promise<void> {
-		if (refreshingNavigator) return;
-		refreshingNavigator = true;
+	let renameTargetId = $state<string | null>(null);
+	let renameTitle = $state('');
+	let renaming = $state(false);
+	let renameInput = $state<HTMLInputElement | null>(null);
+
+	$effect(() => {
+		if (renameTargetId && renameInput) {
+			renameInput.focus();
+			renameInput.select();
+		}
+	});
+
+	function openRename(objectId: string): void {
+		closeContextMenu();
+		const target = objects.find((item) => item.id === objectId);
+		if (!target) return;
+		renameTargetId = objectId;
+		renameTitle = target.title ?? '';
+	}
+
+	async function submitRename(): Promise<void> {
+		if (!renameTargetId || renaming) return;
+		const nextTitle = renameTitle.trim();
+		if (!nextTitle) return;
+		renaming = true;
 		try {
-			await loadNavigatorRoot();
+			await commandService.execute(renameTargetId, {
+				type: 'set_title',
+				payload: { title: nextTitle }
+			});
 			await loadObjects();
-			navigatorFailureKey = null;
+			renameTargetId = null;
+			toast.success(get(t)('uxWork.flow.renameSaved'));
 		} catch (error) {
 			navigatorFailureKey = flowErrorDetailKey(error as FlowError);
 		} finally {
-			refreshingNavigator = false;
+			renaming = false;
 		}
 	}
 	async function removePlacement(objectId: string, mountId: string): Promise<void> {
@@ -126,6 +152,7 @@
 	let orderVersion = $state(0); // bumped whenever the order map changes, to re-derive the tree
 	let loading = $state(true);
 	let expanded = $state(new Set<string>());
+	let treeScrollEl = $state<HTMLDivElement | null>(null);
 	/** Ids of the objects that have at least one child, so collapsed nodes still announce it. */
 	const objectIds = $derived(new Set(objects.map((o) => o.id)));
 	const parentIds = $derived(new Set(objects.flatMap((o) => (o.parent_id ? [o.parent_id] : []))));
@@ -375,6 +402,40 @@
 		}
 	}
 
+	$effect(() => {
+		const selectedId = selectedObjectId;
+		const allObjects = objects;
+		if (!selectedId || allObjects.length === 0) return;
+
+		const byId = new Map(allObjects.map((item) => [item.id, item]));
+		const ancestors: string[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local cycle guard
+		const seen = new Set<string>([selectedId]);
+		let current = byId.get(selectedId);
+		while (current?.parent_id && byId.has(current.parent_id) && !seen.has(current.parent_id)) {
+			ancestors.push(current.parent_id);
+			seen.add(current.parent_id);
+			current = byId.get(current.parent_id);
+		}
+
+		if (ancestors.length > 0) {
+			untrack(() => {
+				if (ancestors.some((id) => !expanded.has(id))) {
+					// eslint-disable-next-line svelte/prefer-svelte-reactivity -- expanded is replaced as a whole
+					const next = new Set(expanded);
+					for (const id of ancestors) next.add(id);
+					expanded = next;
+				}
+			});
+		}
+
+		void tick().then(() => {
+			treeScrollEl?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({
+				block: 'nearest'
+			});
+		});
+	});
+
 	/** Pages and collections make the tree; the records of a collection are read inside it. */
 	const NAVIGATOR_OBJECT_TYPES = ['page', 'collection'] as const;
 
@@ -409,10 +470,10 @@
 	}
 
 	async function loadObjects(): Promise<void> {
-		const loaded: FlowObjectView[] = [];
-		for (const objectType of NAVIGATOR_OBJECT_TYPES)
-			loaded.push(...(await loadObjectsOfType(objectType)));
-		objects = loaded;
+		const groups = await Promise.all(
+			NAVIGATOR_OBJECT_TYPES.map((objectType) => loadObjectsOfType(objectType))
+		);
+		objects = groups.flat();
 	}
 
 	async function loadNavigatorRoot(): Promise<string> {
@@ -438,8 +499,7 @@
 			try {
 				while (refreshAgain && !controller.signal.aborted) {
 					refreshAgain = false;
-					await loadNavigatorRoot();
-					await loadObjects();
+					await Promise.all([loadNavigatorRoot(), loadObjects()]);
 				}
 			} catch (error) {
 				if (!controller.signal.aborted)
@@ -466,8 +526,7 @@
 		}
 		void (async () => {
 			try {
-				const navigatorObjectId = await loadNavigatorRoot();
-				await loadObjects();
+				const [navigatorObjectId] = await Promise.all([loadNavigatorRoot(), loadObjects()]);
 				// The tree needs only the REST reads above (created_at order until the order map
 				// arrives). Waiting for the collaborative navigator document to connect would hide
 				// every Page for as long as that socket is slow.
@@ -566,11 +625,6 @@
 		}
 		if (!searchOpen) return;
 		if (search.handleKey(event.key)) event.preventDefault();
-	}
-
-	function onFreshnessChange(event: Event): void {
-		const checked = (event.currentTarget as HTMLInputElement).checked;
-		search.setFreshness(checked ? 'require_current' : 'allow_stale');
 	}
 
 	function newMenuItems(): HTMLElement[] {
@@ -802,8 +856,14 @@
 	let contextMenuAnchor = $state<HTMLElement | null>(null);
 
 	function openContextMenu(objectId: string, x: number, y: number): void {
+		const pad = 8;
+		const maxX = typeof window === 'undefined' ? x : Math.max(pad, window.innerWidth - pad);
+		const maxY = typeof window === 'undefined' ? y : Math.max(pad, window.innerHeight - pad);
 		contextMenuFor = objectId;
-		contextMenuPos = { x, y };
+		contextMenuPos = {
+			x: Math.min(Math.max(x, pad), maxX),
+			y: Math.min(Math.max(y, pad), maxY)
+		};
 	}
 
 	function closeContextMenu(): void {
@@ -959,27 +1019,9 @@
 	class="flex h-full w-full shrink-0 flex-col border-r border-line bg-nav"
 	aria-label={$t('flow.nav.title')}
 >
-	<a
-		href={integrationWorkspaceId
-			? resolve('/(app)/workspace/[workspaceId]/settings/flow/package', {
-					workspaceId: integrationWorkspaceId
-				})
-			: resolve('/(app)/flow/package')}
-		class="block min-h-11 px-3 py-2 text-support text-fg-muted underline"
-		>{$t('flow.personal.packages')}</a
-	>
 	<div class="flex items-center justify-between border-b border-line p-3">
 		<span class="text-support font-semibold text-fg">{$t('flow.nav.title')}</span>
 		<div class="relative flex items-center gap-1">
-			<button
-				type="button"
-				class="min-h-11 min-w-11 rounded px-2 text-fg-muted hover:bg-selected"
-				aria-label={$t('flow.personal.refreshNavigator')}
-				title={$t('flow.personal.refreshNavigator')}
-				disabled={refreshingNavigator}
-				aria-busy={refreshingNavigator}
-				onclick={refreshNavigator}>↻</button
-			>
 			<button
 				type="button"
 				bind:this={newMenuButton}
@@ -1042,25 +1084,17 @@
 		</div>
 	</div>
 
-	<p
-		class="border-b border-line px-3 py-1 text-meta {lagState.kind === 'lagging'
-			? 'text-warning'
-			: 'text-fg-muted'}"
-		role="status"
-		aria-live="polite"
-		data-testid="flow-lag-badge"
-		data-lag-state={lagState.kind}
-	>
-		{#if lagState.kind === 'loading'}
-			{$t('flow.lag.loading')}
-		{:else if lagState.kind === 'synced'}
-			{$t('flow.lag.synced')}
-		{:else if lagState.kind === 'lagging'}
-			{$t('flow.lag.lagging', { values: { max: lagState.maxLag, p95: lagState.p95Lag } })}
-		{:else}
-			{$t('flow.lag.unavailable')}
-		{/if}
-	</p>
+	{#if lagState.kind === 'lagging'}
+		<p
+			class="border-b border-line bg-warning-soft px-3 py-1 text-meta text-warning"
+			role="status"
+			aria-live="polite"
+			data-testid="flow-lag-badge"
+			data-lag-state={lagState.kind}
+		>
+			{$t('uxWork.flow.syncing')}
+		</p>
+	{/if}
 
 	<div class="border-b border-line p-2">
 		<input
@@ -1081,20 +1115,9 @@
 			class="min-h-11 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
 			data-testid="flow-search-input"
 		/>
-		{#if searchOpen}
-			<label class="mt-1 flex min-h-11 items-center gap-2 text-meta text-fg-muted">
-				<input
-					type="checkbox"
-					checked={searchState.freshness === 'require_current'}
-					onchange={onFreshnessChange}
-					data-testid="flow-search-require-current"
-				/>
-				<span>{$t('flow.search.requireCurrent')}</span>
-			</label>
-		{/if}
 	</div>
 
-	<div class="flex-1 overflow-y-auto p-2">
+	<div class="flex-1 overflow-y-auto p-2" bind:this={treeScrollEl}>
 		{#if searchOpen}
 			<div data-testid="flow-search-panel">
 				{#if searchState.status === 'pending' || searchState.status === 'loading'}
@@ -1213,11 +1236,9 @@
 						aria-expanded={parentIds.has(node.object.id) ? expanded.has(node.object.id) : undefined}
 						aria-selected={selectedObjectId === node.object.id}
 						draggable={canReorderPage(node.object.id)}
-						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-support text-fg outline-none ${
+						class={`flow-tree-row group relative flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-support text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus ${
 							selectedObjectId === node.object.id ? 'bg-selected' : 'hover:bg-surface'
-						} ${liftedId === node.object.id ? 'ring-2 ring-warning' : ''} ${
-							focusedId === node.object.id ? 'ring-2 ring-focus' : ''
-						}`}
+						} ${liftedId === node.object.id ? 'ring-2 ring-warning' : ''}`}
 						style={`padding-left: ${node.depth * 16 + 8}px`}
 						onclick={() => select(node.object.id)}
 						onkeydown={(e) => onTreeKeydown(e, node)}
@@ -1250,13 +1271,49 @@
 							<span class="-ml-1 inline-block w-6 shrink-0"></span>
 						{/if}
 						<FlowObjectIcon appearance={node.object.appearance} objectId={node.object.id} />
-						<span class="truncate">{node.object.title || $t('flow.nav.untitled')}</span>
+						<span class="min-w-0 flex-1 truncate"
+							>{node.object.title || $t('flow.nav.untitled')}</span
+						>
 						{#if node.object.object_type === 'collection'}
-							<span
-								class="ml-auto shrink-0 text-meta text-fg-muted"
-								data-testid="flow-nav-collection-badge">{$t('flow.nav.collectionBadge')}</span
+							<span class="shrink-0 text-meta text-fg-muted" data-testid="flow-nav-collection-badge"
+								>{$t('flow.nav.collectionBadge')}</span
 							>
 						{/if}
+						<span
+							class="flex shrink-0 items-center gap-0.5 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+						>
+							{#if node.object.object_type === 'page'}
+								<button
+									type="button"
+									tabindex={-1}
+									class="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-selected hover:text-fg"
+									aria-label={$t('uxWork.flow.newSubpage')}
+									title={$t('uxWork.flow.newSubpage')}
+									disabled={creatingParentId !== undefined}
+									onclick={(e) => {
+										e.stopPropagation();
+										void createPage(node.object.id);
+									}}
+								>
+									<Plus size={14} aria-hidden="true" />
+								</button>
+							{/if}
+							<button
+								type="button"
+								tabindex={-1}
+								class="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-selected hover:text-fg"
+								aria-label={$t('uxWork.flow.pageActions')}
+								title={$t('uxWork.flow.pageActions')}
+								aria-haspopup="menu"
+								onclick={(e) => {
+									e.stopPropagation();
+									const rect = e.currentTarget.getBoundingClientRect();
+									openContextMenu(node.object.id, rect.right, rect.bottom);
+								}}
+							>
+								<Ellipsis size={14} aria-hidden="true" />
+							</button>
+						</span>
 					</div>
 					{#if expanded.has(node.object.id)}
 						<div role="group">
@@ -1388,6 +1445,14 @@
 								>
 									{$t('flow.trash.confirmDelete')}
 								</button>
+								<button
+									type="button"
+									class="text-meta text-fg-muted underline"
+									disabled={trashBusy}
+									onclick={() => (confirmingDelete = null)}
+								>
+									{$t('common.cancel')}
+								</button>
 							{:else}
 								<button
 									type="button"
@@ -1420,6 +1485,19 @@
 				{/if}
 			{/if}
 		</div>
+
+		<div class="mt-1 border-t border-line pt-1">
+			<a
+				href={integrationWorkspaceId
+					? resolve('/(app)/workspace/[workspaceId]/settings/flow/package', {
+							workspaceId: integrationWorkspaceId
+						})
+					: resolve('/(app)/flow/package')}
+				class="flex min-h-10 items-center px-2 text-meta text-fg-muted hover:text-fg hover:underline"
+			>
+				{$t('flow.personal.packages')}
+			</a>
+		</div>
 	</div>
 
 	<div aria-live="polite" class="sr-only" role="status">{announcement}</div>
@@ -1451,6 +1529,7 @@
 		{@const moveBlocked =
 			!integrationWorkspaceId &&
 			!personalMoveAllowed(objects.find((object) => object.id === target)?.object_type, 'page')}
+		<MenuItem onselect={() => openRename(target)}>{$t('uxWork.flow.rename')}</MenuItem>
 		<MenuItem onselect={() => moveRelative(target, 'before')}
 			>{$t('flow.nav.contextMenu.moveBefore')}</MenuItem
 		>
@@ -1466,6 +1545,55 @@
 		<MenuItem onselect={() => archiveObject(target)}>{$t('flow.trash.archive')}</MenuItem>
 	{/if}
 </Menu>
+
+{#if renameTargetId}
+	<Modal
+		open
+		title={$t('uxWork.flow.renameTitle')}
+		maxWidthClass="max-w-sm"
+		onclose={() => (renameTargetId = null)}
+	>
+		<form
+			class="space-y-4"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void submitRename();
+			}}
+		>
+			<div>
+				<label class="mb-1 block text-support font-medium text-fg" for="flow-rename-input">
+					{$t('uxWork.flow.renameLabel')}
+				</label>
+				<input
+					bind:this={renameInput}
+					id="flow-rename-input"
+					type="text"
+					bind:value={renameTitle}
+					maxlength={200}
+					required
+					class="min-h-10 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
+				/>
+			</div>
+			<div class="flex justify-end gap-2">
+				<button
+					type="button"
+					class="rounded-control px-3 py-2 text-label text-fg-muted hover:bg-surface hover:text-fg"
+					disabled={renaming}
+					onclick={() => (renameTargetId = null)}
+				>
+					{$t('common.cancel')}
+				</button>
+				<button
+					type="submit"
+					class="rounded-control rf-filled bg-primary px-4 py-2 text-label font-medium text-on-primary disabled:opacity-60"
+					disabled={renaming || !renameTitle.trim()}
+				>
+					{$t('common.save')}
+				</button>
+			</div>
+		</form>
+	</Modal>
+{/if}
 
 {#if moveInsideFor}
 	<Modal

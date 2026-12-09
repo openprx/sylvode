@@ -2,6 +2,7 @@
 	// Share panel (`ui-surface-v1.md` "职责边界" Share panel). All state and every rule lives in
 	// `FlowSharePanelController` (`lib/flow/share-panel.ts`); this component only renders it and
 	// forwards user actions.
+	import type { Snippet } from 'svelte';
 	import { flowApi } from '#lib/api/flow.js';
 	import { t } from 'svelte-i18n';
 	import { nameOrSomeone } from '#lib/people/display.js';
@@ -22,9 +23,10 @@
 		scopeId: string;
 		permittedActions?: readonly string[] | null;
 		workspaceId: string | null;
+		advancedExtra?: Snippet;
 	}
 
-	let { objectId, scopeId, workspaceId, permittedActions = null }: Props = $props();
+	let { objectId, scopeId, workspaceId, permittedActions = null, advancedExtra }: Props = $props();
 
 	let snapshot = $state<ShareSnapshot | null>(null);
 	let controller: FlowSharePanelController | null = null;
@@ -75,8 +77,12 @@
 
 	const ready = $derived(snapshot?.load.status === 'ready' ? snapshot.load : null);
 	const pending = $derived(snapshot?.pending ?? null);
+	const requiresConfirmation = $derived(
+		pending !== null && (pending.change.kind === 'clear' || pending.selfLockout)
+	);
 	const dialogOpen = $derived(
-		pending !== null &&
+		requiresConfirmation &&
+			pending !== null &&
 			(pending.phase === 'previewing' ||
 				pending.phase === 'confirm' ||
 				(pending.phase === 'failed' && pending.preview !== null))
@@ -114,7 +120,16 @@
 
 	async function run(change: ShareChange): Promise<void> {
 		if (!controller || !permittedToManage) return;
-		const outcome = await controller.propose(change);
+		let outcome = await controller.propose(change);
+		// Routine grant edits apply directly in 1 click; keep modal confirmation only for
+		// clearing all grants or when the server signals self-lockout.
+		if (
+			outcome.status === 'previewed' &&
+			change.kind !== 'clear' &&
+			!controller.snapshot.pending?.selfLockout
+		) {
+			outcome = await controller.confirm();
+		}
 		if (outcome.status === 'committed') liveMessage = $t('flow.share.saved');
 		else if (outcome.status === 'failed') liveMessage = $t(outcome.failure.messageKey);
 	}
@@ -217,39 +232,6 @@
 				{$t('flow.share.restricted')}
 			</p>
 		{:else}
-			<button
-				type="button"
-				class="min-h-11 w-full rounded-control border border-fg bg-raised px-3 text-label font-medium text-fg hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:border-line"
-				disabled={busy}
-				onclick={() =>
-					run({ kind: 'inheritance', inherit_from_parent: !ready.view.inherit_from_parent })}
-			>
-				{ready.view.inherit_from_parent
-					? $t('flow.share.inheritance.break')
-					: $t('flow.share.inheritance.restore')}
-			</button>
-
-			<section aria-labelledby="flow-share-inherited">
-				<h3 id="flow-share-inherited" class="mb-2 text-meta font-semibold uppercase text-fg-muted">
-					{$t('flow.share.inheritedHeading')}
-				</h3>
-				{#if ready.view.inherited.length === 0}
-					<p class="text-fg-muted">{$t('flow.share.inheritedEmpty')}</p>
-				{:else}
-					<ul class="space-y-1" data-testid="flow-share-inherited">
-						{#each ready.view.inherited as grant (`${grant.object_id}:${grant.principal_kind}:${grant.principal_id}`)}
-							<li class="flex items-center justify-between gap-2">
-								<span class="truncate text-fg">
-									{nameOf(grant.principal_kind, grant.principal_id)}
-									<span class="text-meta text-fg-muted">· {kindLabel(grant.principal_kind)}</span>
-								</span>
-								<span class="text-fg-muted">{$t(shareLevelKey(grant.level))}</span>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</section>
-
 			<section aria-labelledby="flow-share-explicit">
 				<h3 id="flow-share-explicit" class="mb-2 text-meta font-semibold uppercase text-fg-muted">
 					{$t('flow.share.explicitHeading')}
@@ -369,7 +351,7 @@
 				</button>
 			</section>
 
-			{#if pending && pending.phase === 'failed' && pending.preview === null && pending.failure}
+			{#if pending && pending.phase === 'failed' && !dialogOpen && pending.failure}
 				<div class="space-y-1" role="alert">
 					<p class="text-danger">{$t(pending.failure.messageKey)}</p>
 					{#if pending.failure.retryable}
@@ -393,6 +375,60 @@
 
 			<!-- Creating and revoking a public link is a manage action, same gate as grants. -->
 			<FlowPublicLinks {objectId} />
+
+			<details
+				class="rounded-control border border-line bg-surface p-3"
+				data-testid="flow-share-advanced"
+			>
+				<summary class="cursor-pointer text-label font-medium text-fg">
+					{$t('uxWork.flow.advancedAccess')}
+				</summary>
+				<div class="mt-3 space-y-4">
+					<button
+						type="button"
+						class="min-h-11 w-full rounded-control border border-fg bg-raised px-3 text-label font-medium text-fg hover:bg-surface disabled:border-line disabled:bg-surface disabled:text-fg-muted"
+						disabled={busy}
+						onclick={() =>
+							run({ kind: 'inheritance', inherit_from_parent: !ready.view.inherit_from_parent })}
+					>
+						{ready.view.inherit_from_parent
+							? $t('flow.share.inheritance.break')
+							: $t('flow.share.inheritance.restore')}
+					</button>
+
+					<section aria-labelledby="flow-share-inherited">
+						<h3
+							id="flow-share-inherited"
+							class="mb-2 text-meta font-semibold uppercase text-fg-muted"
+						>
+							{$t('flow.share.inheritedHeading')}
+						</h3>
+						{#if ready.view.inherited.length === 0}
+							<p class="text-fg-muted">{$t('flow.share.inheritedEmpty')}</p>
+						{:else}
+							<ul class="space-y-1" data-testid="flow-share-inherited">
+								{#each ready.view.inherited as grant (`${grant.object_id}:${grant.principal_kind}:${grant.principal_id}`)}
+									<li class="flex items-center justify-between gap-2">
+										<span class="truncate text-fg">
+											{nameOf(grant.principal_kind, grant.principal_id)}
+											<span class="text-meta text-fg-muted"
+												>· {kindLabel(grant.principal_kind)}</span
+											>
+										</span>
+										<span class="text-fg-muted">{$t(shareLevelKey(grant.level))}</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</section>
+
+					{#if advancedExtra}
+						<div class="border-t border-line pt-3">
+							{@render advancedExtra()}
+						</div>
+					{/if}
+				</div>
+			</details>
 		{/if}
 	{/if}
 </div>

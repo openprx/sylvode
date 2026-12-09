@@ -3,6 +3,7 @@ import {
 	createForm,
 	formField,
 	formsPath,
+	openFormMode,
 	provisionFormsProject,
 	runToken,
 	schemaV2,
@@ -57,10 +58,11 @@ test.describe('Universal forms / permissions', () => {
 
 		try {
 			await page.goto(formsPath(world, form.id));
-			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
+			await expect(page.locator('[data-form-data-list-toolbar]')).toBeVisible();
+			await expect(page.locator('[data-record-list-panel]')).toBeVisible();
 			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
 
-			await page.getByRole('button', { name: '权限' }).click();
+			await openFormMode(page, 'permissions');
 			await expect(page.getByText(`这里配置 ${form.name} 的成员动作、记录范围和字段读写策略`)).toBeVisible();
 			await expect(page.getByRole('heading', { name: '权限' })).toBeVisible();
 			await expect(page.locator('[data-form-mode="permissions"]')).toBeVisible();

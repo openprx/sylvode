@@ -152,9 +152,14 @@ fn typed_names<'a>(body: &str, members: &'a [Member]) -> Vec<&'a Member> {
     names.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(b.0)));
 
     let chars: Vec<char> = body.chars().collect();
+    let in_code = markdown_code_mask(&chars);
     let mut found = Vec::new();
     let mut at = 0;
     while at < chars.len() {
+        if in_code.get(at).copied().unwrap_or(false) {
+            at += 1;
+            continue;
+        }
         let starts_token = chars.get(at) == Some(&'@')
             && (at == 0 || chars.get(at - 1).is_none_or(|before| !before.is_alphanumeric()));
         if !starts_token {
@@ -164,6 +169,9 @@ fn typed_names<'a>(body: &str, members: &'a [Member]) -> Vec<&'a Member> {
         let hit = names.iter().find_map(|(name, group)| {
             let used = match_len(&chars, at + 1, name)?;
             let end = at + 1 + used;
+            if in_code.get(at..end).is_some_and(|slice| slice.iter().any(|&flag| flag)) {
+                return None;
+            }
             let ascii_word = |c: &char| c.is_ascii_alphanumeric() || *c == '_';
             // A name that ends like a word must not run on into a longer word.
             let runs_on = name.last().is_some_and(ascii_word) && chars.get(end).is_some_and(ascii_word);
@@ -181,6 +189,125 @@ fn typed_names<'a>(body: &str, members: &'a [Member]) -> Vec<&'a Member> {
         }
     }
     found
+}
+
+/// Marks character positions inside Markdown fenced code blocks (`` ``` `` / `~~~`) and inline
+/// backtick code spans so `@Name` references in quoted code or logs do not trigger mentions.
+fn markdown_code_mask(chars: &[char]) -> Vec<bool> {
+    let len = chars.len();
+    let mut mask = vec![false; len];
+    let mut i = 0;
+
+    while i < len {
+        let at_line_start = i == 0 || chars.get(i.wrapping_sub(1)) == Some(&'\n');
+        if at_line_start && let Some((fence_char, fence_len, line_end)) = opening_fence(chars, i) {
+            // Mark the opening fence line through either the matching closing fence line or EOF.
+            let mut pos = line_end;
+            let mut block_end = len;
+            while pos < len {
+                let next_nl = chars
+                    .get(pos..)
+                    .and_then(|rest| rest.iter().position(|&c| c == '\n'))
+                    .map_or(len, |off| pos + off + 1);
+                if is_closing_fence(chars, pos, next_nl, fence_char, fence_len) {
+                    block_end = next_nl;
+                    break;
+                }
+                pos = next_nl;
+            }
+            if let Some(slice) = mask.get_mut(i..block_end) {
+                slice.fill(true);
+            }
+            i = block_end;
+            continue;
+        }
+
+        if chars.get(i) == Some(&'`') {
+            let tick_end = count_run(chars, i, '`');
+            let tick_len = tick_end - i;
+            if let Some(close_end) = find_closing_backticks(chars, tick_end, tick_len) {
+                if let Some(slice) = mask.get_mut(i..close_end) {
+                    slice.fill(true);
+                }
+                i = close_end;
+            } else {
+                // Unclosed backtick run: treat as literal text so it never swallows later mentions.
+                i = tick_end;
+            }
+            continue;
+        }
+
+        i += 1;
+    }
+
+    mask
+}
+
+fn count_run(chars: &[char], start: usize, target: char) -> usize {
+    let mut end = start;
+    while chars.get(end) == Some(&target) {
+        end += 1;
+    }
+    end
+}
+
+fn opening_fence(chars: &[char], line_start: usize) -> Option<(char, usize, usize)> {
+    let mut p = line_start;
+    let mut spaces = 0;
+    while spaces < 3 && chars.get(p) == Some(&' ') {
+        p += 1;
+        spaces += 1;
+    }
+    let fence_char = *chars.get(p)?;
+    if fence_char != '`' && fence_char != '~' {
+        return None;
+    }
+    let fence_end = count_run(chars, p, fence_char);
+    let fence_len = fence_end - p;
+    if fence_len < 3 {
+        return None;
+    }
+    let line_end = chars
+        .get(fence_end..)
+        .and_then(|rest| rest.iter().position(|&c| c == '\n'))
+        .map_or(chars.len(), |off| fence_end + off + 1);
+    // CommonMark: backtick fence info strings cannot contain backticks.
+    if fence_char == '`' && chars.get(fence_end..line_end).is_some_and(|s| s.contains(&'`')) {
+        return None;
+    }
+    Some((fence_char, fence_len, line_end))
+}
+
+fn is_closing_fence(chars: &[char], line_start: usize, line_end: usize, fence_char: char, min_len: usize) -> bool {
+    let mut p = line_start;
+    let mut spaces = 0;
+    while spaces < 3 && p < line_end && chars.get(p) == Some(&' ') {
+        p += 1;
+        spaces += 1;
+    }
+    let fence_end = count_run(chars, p, fence_char).min(line_end);
+    if fence_end - p < min_len {
+        return false;
+    }
+    chars
+        .get(fence_end..line_end)
+        .is_some_and(|rest| rest.iter().all(|&c| c == ' ' || c == '\t' || c == '\r' || c == '\n'))
+}
+
+fn find_closing_backticks(chars: &[char], from: usize, exact_len: usize) -> Option<usize> {
+    let mut p = from;
+    while let Some(&ch) = chars.get(p) {
+        if ch == '`' {
+            let end = count_run(chars, p, '`');
+            if end - p == exact_len {
+                return Some(end);
+            }
+            p = end;
+        } else {
+            p += 1;
+        }
+    }
+    None
 }
 
 /// How many characters of `chars` from `start` spell `name` (already lower-case), ignoring case.
@@ -861,5 +988,35 @@ mod tests {
         }];
         assert_eq!(from_json(&to_json(&stored)), stored);
         assert!(from_json(&json!(["not-an-object", 3])).is_empty());
+    }
+
+    #[test]
+    fn inline_backticks_and_fenced_code_blocks_do_not_trigger_mentions() {
+        let members = [member("rf-core-agent"), member("rf-gui-agent"), member("prx-agent")];
+        let body = "\
+Status: `@rf-core-agent` and ``see @rf-gui-agent here`` are only quoted.\n\
+```bash\n\
+echo @rf-core-agent @rf-gui-agent\n\
+```\n\
+~~~text\n\
+@rf-core-agent\n\
+~~~\n\
+Real ping: @prx-agent please verify.";
+        let found = resolve(body, &[], &members).expect("resolves");
+        assert_eq!(labels(&found), ["prx-agent"]);
+    }
+
+    #[test]
+    fn unclosed_backtick_does_not_swallow_following_mentions() {
+        let members = [member("prx-agent")];
+        let found = resolve("note with stray ` backtick and @prx-agent", &[], &members).expect("resolves");
+        assert_eq!(labels(&found), ["prx-agent"]);
+    }
+
+    #[test]
+    fn explicit_mentions_still_resolve_when_name_is_only_in_backticks() {
+        let members = [member("rf-gui-agent")];
+        let found = resolve("quoted `@rf-gui-agent`", &[members[0].id], &members).expect("resolves");
+        assert_eq!(ids(&found), vec![members[0].id]);
     }
 }

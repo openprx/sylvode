@@ -7,9 +7,12 @@
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { authStore } from '#lib/stores/auth.js';
+	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import { proposalsApi, type Proposal } from '#lib/api/proposals.js';
 	import { vetoApi, type VetoEvent } from '#lib/api/veto.js';
 	import { issuesApi } from '#lib/api/issues.js';
+	import { projectOptionsStore } from '#lib/stores/project-options.js';
+	import { directoryName, someoneText } from '#lib/people/display.js';
 	import { toast } from '#lib/stores/toast.js';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
@@ -23,9 +26,15 @@
 	let vetoMissing = $state(false);
 	let totalVetoers = $state(0);
 	let projectId = $state('');
+	let membersById = $state<Record<string, WorkspaceMember>>({});
 
 	const meId = $derived($authStore.user?.id || '');
+	const meName = $derived($authStore.user?.name || '');
 	const isAuthor = $derived(Boolean(proposal && meId && proposal.author_id === meId));
+	const canEditProposal = $derived(Boolean(isAuthor && proposal?.status === 'draft'));
+	const canWithdrawVeto = $derived(
+		Boolean(vetoEvent && meId === vetoEvent.vetoer_id && vetoEvent.status === 'active')
+	);
 	const hasEscalation = $derived(Boolean(vetoEvent?.escalation_started_at));
 	const canEscalate = $derived(
 		Boolean(isAuthor && vetoEvent?.status === 'active' && !hasEscalation)
@@ -78,9 +87,36 @@
 		}
 		vetoEvent = vetoRes.data;
 
-		await resolveProjectId();
+		await Promise.all([resolveProjectId(), loadMembers(proposal.workspace_id)]);
 		await loadVetoerCount();
 		loading = false;
+	}
+
+	async function loadMembers(workspaceId?: string) {
+		const workspaceIds = workspaceId
+			? [workspaceId]
+			: Array.from(
+					new Set(
+						(await projectOptionsStore.ensureLoaded()).map((p) => p.workspace_id).filter(Boolean)
+					)
+				);
+		if (workspaceIds.length === 0) return;
+		const results = await Promise.all(workspaceIds.map((wsId) => membersApi.list(wsId)));
+		const next: Record<string, WorkspaceMember> = {};
+		for (const res of results) {
+			if (res.code !== 0 || !res.data) continue;
+			for (const member of res.data.items ?? []) {
+				if (member.user_id) next[member.user_id] = member;
+			}
+		}
+		membersById = next;
+	}
+
+	function vetoerName(userId: string): string {
+		if (userId && userId === meId && meName) return meName;
+		const member = userId ? membersById[userId] : undefined;
+		if (member) return directoryName(member, get(t));
+		return someoneText(get(t));
 	}
 
 	async function resolveProjectId() {
@@ -252,16 +288,24 @@
 					</h1>
 					<p class="text-support text-fg-muted">{proposal.title}</p>
 				</div>
-				<span class={`rounded px-2 py-1 text-meta font-medium ${statusTone(vetoEvent.status)}`}
-					>{statusLabel(vetoEvent.status)}</span
-				>
+				<div class="flex flex-wrap items-center gap-2">
+					<span class={`rounded px-2 py-1 text-meta font-medium ${statusTone(vetoEvent.status)}`}
+						>{statusLabel(vetoEvent.status)}</span
+					>
+					<a
+						href={resolve('/(app)/proposals/[id]', { id: proposalId })}
+						class="inline-flex items-center rounded-control border border-line bg-surface px-3 py-1 text-meta font-medium text-fg hover:bg-selected"
+					>
+						{$t('vetoDetail.backToProposal')}
+					</a>
+				</div>
 			</div>
 
 			<div class="grid grid-cols-1 gap-3 text-support text-fg md:grid-cols-2">
 				<div>
 					<p>
 						<span class="text-fg-muted">{$t('vetoDetail.vetoer')}:</span>
-						{vetoEvent.vetoer_id}
+						{vetoerName(vetoEvent.vetoer_id)}
 					</p>
 					<p><span class="text-fg-muted">{$t('vetoDetail.domain')}:</span> {vetoEvent.domain}</p>
 					<p>
@@ -339,22 +383,26 @@
 			{/if}
 		</div>
 
-		<div class="rounded-card border border-line bg-raised p-4">
-			<h2 class="text-support font-semibold text-fg">
-				{$t('vetoDetail.authorActions')}
-			</h2>
-			<div class="mt-3 flex flex-wrap gap-2">
-				<Button
-					variant="secondary"
-					onclick={() => goto(resolve('/(app)/proposals/[id]/edit', { id: proposalId }))}
-					>{$t('vetoDetail.editProposal')}</Button
-				>
-				{#if meId === vetoEvent.vetoer_id && vetoEvent.status === 'active'}
-					<Button variant="danger-quiet" onclick={withdrawVeto} loading={actionLoading}
-						>{$t('vetoDetail.withdrawVeto')}</Button
-					>
-				{/if}
+		{#if canEditProposal || canWithdrawVeto}
+			<div class="rounded-card border border-line bg-raised p-4">
+				<h2 class="text-support font-semibold text-fg">
+					{$t('vetoDetail.authorActions')}
+				</h2>
+				<div class="mt-3 flex flex-wrap gap-2">
+					{#if canEditProposal}
+						<Button
+							variant="secondary"
+							onclick={() => goto(resolve('/(app)/proposals/[id]/edit', { id: proposalId }))}
+							>{$t('vetoDetail.editProposal')}</Button
+						>
+					{/if}
+					{#if canWithdrawVeto}
+						<Button variant="danger-quiet" onclick={withdrawVeto} loading={actionLoading}
+							>{$t('vetoDetail.withdrawVeto')}</Button
+						>
+					{/if}
+				</div>
 			</div>
-		</div>
+		{/if}
 	{/if}
 </div>

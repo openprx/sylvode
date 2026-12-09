@@ -47,5 +47,228 @@
 			"domain": "请输入领域。",
 			"duplicate": "该成员已是此领域的否决人。"
 		}
+	},
+	"governanceUi": {
+		"overview": {
+			"newProposal": "新建提案"
+		},
+		"proposals": {
+			"searchPlaceholder": "搜索提案标题、领域或发起人...",
+			"allProjects": "全部项目",
+			"authorFallback": "成员",
+			"clearFilters": "重置筛选",
+			"sortLabel": "排序方式"
+		},
+		"countdown": {
+			"days": "{value} 天",
+			"hours": "{value} 小时",
+			"minutes": "{value} 分钟"
+		},
+		"tabs": {
+			"label": "提案内容分组",
+			"overview": "概览与正文",
+			"discussion": "讨论 ({count})",
+			"impactReview": "影响评审",
+			"chain": "决策链路与记录"
+		},
+		"detail": {
+			"finalOutcome": "决议结果",
+			"myVote": "我的投票：{choice}",
+			"decisionRecorded": "已生成正式决策记录",
+			"viewFullReview": "独立评审页",
+			"viewFullChain": "完整链路页",
+			"commentTypes": {
+				"general": "常规讨论",
+				"support": "支持意见",
+				"concern": "风险顾虑",
+				"objection": "反对意见",
+				"amendment": "修订建议"
+			},
+			"issueStates": {
+				"backlog": "待规划",
+				"todo": "待处理",
+				"open": "开启",
+				"in_progress": "进行中",
+				"in_review": "评审中",
+				"done": "已完成",
+				"completed": "已完成",
+				"closed": "已关闭",
+				"cancelled": "已取消",
+				"canceled": "已取消"
+			}
+		},
+		"review": {
+			"ratingUnselected": "未评分 / 请选择",
+			"ratings": {
+				"S": "S - 超出预期",
+				"A": "A - 达成目标",
+				"B": "B - 基本达成",
+				"C": "C - 部分达成",
+				"F": "F - 未达成"
+			},
+			"goals": {
+				"empty": "尚未添加目标条目，点击上方「添加目标」按钮添加需要复核的预期目标。",
+				"add": "添加目标",
+				"namePlaceholder": "目标名称（例如：接口延迟降低 30%）",
+				"notePlaceholder": "补充说明或验证结果（可选）",
+				"remove": "删除",
+				"status": {
+					"achieved": "已达成",
+					"partial": "部分达成",
+					"in_progress": "进行中",
+					"not_achieved": "未达成"
+				},
+				"rawJsonSummary": "高级：编辑原始 JSON",
+				"rawJsonHint": "仅在需要自定义额外字段时使用；修改后点击“应用 JSON”同步到上方列表。",
+				"applyRawJson": "应用 JSON",
+				"rawJsonApplied": "已从 JSON 同步目标列表"
+			}
+		},
+		"chain": {
+			"noLinkedIssuesNotice": "该提案尚未关联工作项，下方仍展示已记录的治理进度、投票与时间线。",
+			"voterFallback": "投票成员",
+			"actorFallback": "系统",
+			"decisionResult": {
+				"approved": "已通过",
+				"rejected": "已拒绝",
+				"vetoed": "已否决",
+				"tie": "平票",
+				"pending": "待裁定",
+				"expired": "已过期"
+			},
+			"eventType": {
+				"proposal_created": "创建提案",
+				"proposal_submitted": "提交讨论",
+				"voting_started": "开始投票",
+				"voting_ended": "投票结束",
+				"proposal_archived": "归档提案",
+				"decision_approved": "决策通过",
+				"decision_rejected": "决策拒绝",
+				"decision_vetoed": "决策否决",
+				"comment": "发表讨论",
+				"vote": "参与投票",
+				"issue_linked": "关联工作项",
+				"review_scheduled": "排期评审",
+				"review_completed": "完成评审",
+				"veto_event": "行使否决",
+				"veto_escalation_started": "否决升级",
+				"appeal_created": "发起申诉",
+				"appeal_pending": "申诉待审",
+				"appeal_accepted": "申诉通过",
+				"appeal_rejected": "申诉驳回",
+				"trust_score_updated": "信任分更新"
+			},
+			"linkType": {
+				"follow_up": "后续跟进",
+				"remediation": "整改修复",
+				"derived": "衍生提案",
+				"improvement": "持续改进",
+				"feedback": "复盘反馈",
+				"revision": "修订版本"
+			}
+		},
+		"templates": {
+			"editingBadge": "编辑中",
+			"defaultTitle": "默认提案标题",
+			"defaultTitlePlaceholder": "例如：[架构提案] ...",
+			"defaultDomains": "默认决策领域",
+			"defaultDomainsPlaceholder": "多个领域用逗号分隔，例如：architecture, security",
+			"bodyTemplate": "正文模板 (Markdown)",
+			"bodyTemplatePlaceholder": "## 背景\n\n## 方案\n\n## 预期目标",
+			"advancedJson": "高级：查看/编辑原始 JSON",
+			"applyJson": "同步到表单",
+			"jsonApplied": "已从原始 JSON 同步模板字段"
+		},
+		"impactList": {
+			"proposalFallback": "提案",
+			"projectLabel": "所属项目",
+			"projectFallback": "项目"
+		},
+		"analytics": {
+			"hoursValue": "{value} 小时",
+			"emptyByTypeTitle": "暂无按类型统计数据",
+			"emptyByTypeDesc": "当前筛选范围内还没有已完成的提案决策记录。",
+			"emptyByDomainTitle": "暂无按领域统计数据",
+			"emptyByDomainDesc": "当项目产生带决策领域的投票结果后，将在此展示通过率分布。"
+		},
+		"trust": {
+			"allProjects": "全部项目",
+			"globalDomain": "全局",
+			"memberFallback": "成员",
+			"projectFallback": "项目",
+			"backToBoard": "← 返回信任榜",
+			"relatedAppealsTitle": "相关申诉记录",
+			"profileTitle": "{name} 的信任档案",
+			"profileSubtitle": "跨项目与决策领域的信任分、投票权重及申诉记录"
+		},
+		"appeals": {
+			"appellantFallback": "成员",
+			"logIdPlaceholder": "例如：1024",
+			"reasonPlaceholder": "请说明需要复核该信任分变更的具体原因…",
+			"invalidLogId": "请输入有效的正整数变更记录 ID",
+			"reasonRequired": "请填写申诉原因",
+			"evidenceSummaryLabel": "补充说明",
+			"evidenceSummaryPlaceholder": "简述需要复核的事实依据或上下文（可选）",
+			"evidenceLinkLabel": "参考链接",
+			"evidenceLinkPlaceholder": "https://...（可选）",
+			"advancedJsonToggle": "使用高级 JSON 格式填写证据"
+		},
+		"config": {
+			"trustUpdateModes": {
+				"review_based": "基于影响评审更新（默认）",
+				"auto": "自动更新",
+				"manual": "手动审核更新",
+				"disabled": "暂不自动更新"
+			},
+			"cronPresets": {
+				"daily": "每天",
+				"weekly": "每周一",
+				"monthly": "每月一号",
+				"custom": "自定义 Cron"
+			},
+			"advancedJsonSummary": "高级扩展配置 (JSON)",
+			"noProjects": "当前暂无可配置的项目，请先在工作区中创建项目。"
+		},
+		"audit": {
+			"allActions": "全部操作类型",
+			"allResourceTypes": "全部资源类型",
+			"actorSystem": "系统",
+			"viewDiff": "查看变更详情",
+			"noChanges": "无字段变更",
+			"actions": {
+				"proposal.created": "创建提案",
+				"proposal.updated": "更新提案",
+				"proposal.deleted": "删除提案",
+				"proposal.submitted": "提交讨论",
+				"proposal.voting_started": "开启投票",
+				"proposal.archived": "归档提案",
+				"proposal.voted": "提交投票",
+				"proposal.vote_withdrawn": "撤回投票",
+				"proposal.issue_linked": "关联工作项",
+				"proposal.issue_unlinked": "取消关联工作项",
+				"proposal.created_from_check_result": "从检查结果创建提案",
+				"proposal_template.created": "创建提案模板",
+				"proposal_template.updated": "更新提案模板",
+				"proposal_template.deleted": "删除提案模板",
+				"governance.config.initialized": "初始化治理配置",
+				"governance.config.updated": "更新治理配置",
+				"veto.exercised": "行使否决权",
+				"veto.withdrawn": "撤回否决",
+				"veto.escalated": "否决升级",
+				"veto.overturned": "推翻否决",
+				"trust_score.updated": "更新信任分",
+				"check_result.created": "记录检查结果"
+			},
+			"resourceTypes": {
+				"proposal": "提案",
+				"proposal_template": "提案模板",
+				"governance_config": "治理配置",
+				"veto_event": "否决事件",
+				"trust_score": "信任分",
+				"impact_review": "影响评审",
+				"check_result": "检查结果",
+				"appeal": "申诉"
+			}
+		}
 	}
 }

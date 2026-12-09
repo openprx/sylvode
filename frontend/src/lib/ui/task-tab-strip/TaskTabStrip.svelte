@@ -222,12 +222,12 @@
 	}
 </script>
 
-<p id={ids.hint} class="ui-sr-only">{$t('ui.taskTabStrip.reorderHint')}</p>
 <div class="ui-sr-only" role="status" aria-live="polite" data-testid="task-tab-reorder-status">
 	{announcement}
 </div>
 
 {#if tabs.length}
+	<p id={ids.hint} class="ui-sr-only">{$t('ui.taskTabStrip.reorderHint')}</p>
 	<div
 		class="ui-tab-strip"
 		bind:clientWidth={measured}

@@ -16,6 +16,7 @@ POST /api/v1/projects/{project_id}/inbound-sources alerts.sources.create unsuppo
 POST /api/v1/projects/{project_id}/upload-slots files.upload_slots.create unsupported
 POST /api/v1/upload integrations.uploads.create unsupported
 POST /api/v1/uploads/signatures/{file_name}/signed-url uploads.signatures.sign unsupported
+POST /api/v1/workspaces/{workspace_id}/assemblies/propose drafts.assemblies.create exempt
 POST /api/v1/workspaces/{workspace_id}/bots integrations.bots.create unsupported
 POST /api/v1/workspaces/{workspace_id}/package-uploads packages.package_uploads.create exempt
 POST /api/v1/workspaces/{workspace_id}/webhooks integrations.webhooks.create unsupported
@@ -31,3 +32,4 @@ PUT /api/v1/auth/me/password account.password.update unsupported
 PUT /api/v1/auth/me/preferences account.me.update/preferences exempt
 PUT /api/v1/notifications/read-all integrations.notifications.update/read_all_put exempt
 PUT /api/v1/notifications/{id}/read integrations.notifications.update/read_put exempt
+PUT /api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets extensions.secrets.update unsupported

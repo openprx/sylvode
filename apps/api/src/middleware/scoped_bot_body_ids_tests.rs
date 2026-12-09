@@ -76,6 +76,34 @@ const ACCOUNTED: &[(&str, &str, Account)] = &[
         ),
     ),
     (
+        "MyIssuesQuery",
+        "workspace_id",
+        Exempt(
+            "narrows get_my_issues strictly within the caller's readable projects and workspace membership; a foreign workspace_id yields an empty list",
+        ),
+    ),
+    (
+        "ProposeAssemblyRequest",
+        "blueprint",
+        Exempt(
+            "propose_assembly only runs zero-trust preflight validation on declarative slugs/schemas and persists a pending app_assembly draft with project_id NULL; no existing project or entity id is resolved",
+        ),
+    ),
+    (
+        "AssemblyFormSpec",
+        "fields",
+        Exempt(
+            "propose_assembly only runs zero-trust preflight validation and persists a pending app_assembly draft with project_id NULL; no existing project or entity id is resolved",
+        ),
+    ),
+    (
+        "AssemblyFormSpec",
+        "transitions",
+        Exempt(
+            "propose_assembly only validates CEL guards and persists a pending app_assembly draft with project_id NULL; no existing project or entity id is resolved",
+        ),
+    ),
+    (
         "IdempotencyQuery",
         "idempotency_key",
         Exempt(

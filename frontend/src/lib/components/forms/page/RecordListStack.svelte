@@ -23,7 +23,6 @@
 	const s = fp.state;
 	const { handleDeleteRecord, handleRestoreLastDeletedRecord, openRecordEditDrawer } = fp.records;
 	const {
-		loadSelectedRecordComments,
 		reloadSelectedRecord,
 		announce,
 		recordHref,
@@ -128,10 +127,6 @@
 			onfocuslist={() => s.recordGrid?.focusRow(s.panelRecordId)}
 			onannounce={announce}
 			onmodechange={(mode) => (s.panelMode = mode)}
-			onmoredetails={() => {
-				s.activeMode = 'detail';
-				void loadSelectedRecordComments();
-			}}
 		>
 			{#snippet commerceActions()}
 				{#if s.panelRecord}

@@ -67,6 +67,7 @@ import {
 	type RecoveryDraftEntry
 } from './outbox';
 import { CACHE_DB_PREFIX, flowDatabaseName } from './local-data';
+import { loadLoro } from './loro-loader';
 import {
 	FlowOfflineSync,
 	type OfflineSyncHost,
@@ -90,58 +91,92 @@ const STORE_NAME = 'snapshots';
 
 interface CachedSnapshot {
 	objectId: string;
-	snapshotBytes: Uint8Array;
 	headSeq: number;
 	headFrontier: string;
 	cachedAt: number;
 }
 
-/** Opens `userId`'s snapshot cache (`local-data.ts`: one database per user), or `null` without a
- * user or without IndexedDB. Each caller closes the connection when its transaction ends. */
+// Reuse one open IndexedDB connection per (IDBFactory, database name) instead of opening and
+// closing a fresh handle on every cache read/write. Keying by factory keeps test suites that swap
+// `globalThis.indexedDB` completely isolated, and `onversionchange` closes & evicts the cached
+// handle immediately so logout's `deleteDatabase` never blocks.
+const openCacheDbs = new WeakMap<IDBFactory, Map<string, Promise<IDBDatabase | null>>>();
+
 function openIndexedDb(userId: string | null): Promise<IDBDatabase | null> {
-	return new Promise((resolve) => {
-		const name = flowDatabaseName(CACHE_DB_PREFIX, userId);
-		if (!name || typeof indexedDB === 'undefined') {
-			resolve(null);
-			return;
-		}
+	const name = flowDatabaseName(CACHE_DB_PREFIX, userId);
+	if (!name || typeof indexedDB === 'undefined') {
+		return Promise.resolve(null);
+	}
+	const factory = indexedDB;
+	let byName = openCacheDbs.get(factory);
+	if (!byName) {
+		byName = new Map();
+		openCacheDbs.set(factory, byName);
+	}
+	const existing = byName.get(name);
+	if (existing) return existing;
+
+	const pending = new Promise<IDBDatabase | null>((resolve) => {
 		let request: IDBOpenDBRequest;
 		try {
-			request = indexedDB.open(name, 1);
+			request = factory.open(name, 1);
 		} catch {
+			byName?.delete(name);
 			resolve(null);
 			return;
 		}
 		request.onupgradeneeded = () => {
-			request.result.createObjectStore(STORE_NAME, { keyPath: 'objectId' });
+			if (!request.result.objectStoreNames.contains(STORE_NAME)) {
+				request.result.createObjectStore(STORE_NAME, { keyPath: 'objectId' });
+			}
 		};
 		request.onsuccess = () => {
 			const db = request.result;
-			db.onversionchange = () => db.close();
+			const evict = () => {
+				if (byName?.get(name) === pending) byName.delete(name);
+			};
+			db.onversionchange = () => {
+				evict();
+				db.close();
+			};
+			db.onclose = evict;
 			resolve(db);
 		};
-		request.onerror = () => resolve(null);
+		request.onerror = () => {
+			if (byName?.get(name) === pending) byName.delete(name);
+			resolve(null);
+		};
 	});
+	byName.set(name, pending);
+	return pending;
 }
 
-async function readCachedSnapshot(
+async function readCachedHead(
 	userId: string | null,
 	objectId: string
 ): Promise<CachedSnapshot | null> {
 	const db = await openIndexedDb(userId);
 	if (!db) return null;
 	return new Promise((resolve) => {
-		const finish = (value: CachedSnapshot | null) => {
-			db.close();
-			resolve(value);
-		};
 		try {
 			const tx = db.transaction(STORE_NAME, 'readonly');
 			const req = tx.objectStore(STORE_NAME).get(objectId);
-			req.onsuccess = () => finish((req.result as CachedSnapshot | undefined) ?? null);
-			req.onerror = () => finish(null);
+			req.onsuccess = () => {
+				const raw = req.result as Partial<CachedSnapshot> | undefined;
+				if (!raw || typeof raw.headSeq !== 'number') {
+					resolve(null);
+					return;
+				}
+				resolve({
+					objectId: raw.objectId ?? objectId,
+					headSeq: raw.headSeq,
+					headFrontier: raw.headFrontier ?? '',
+					cachedAt: raw.cachedAt ?? 0
+				});
+			};
+			req.onerror = () => resolve(null);
 		} catch {
-			finish(null);
+			resolve(null);
 		}
 	});
 }
@@ -150,18 +185,14 @@ async function writeCachedSnapshot(userId: string | null, entry: CachedSnapshot)
 	const db = await openIndexedDb(userId);
 	if (!db) return;
 	await new Promise<void>((resolve) => {
-		const finish = () => {
-			db.close();
-			resolve();
-		};
 		try {
 			const tx = db.transaction(STORE_NAME, 'readwrite');
 			tx.objectStore(STORE_NAME).put(entry);
-			tx.oncomplete = finish;
-			tx.onerror = finish;
-			tx.onabort = finish;
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => resolve();
+			tx.onabort = () => resolve();
 		} catch {
-			finish();
+			resolve();
 		}
 	});
 }
@@ -170,18 +201,14 @@ async function deleteCachedSnapshot(userId: string | null, objectId: string): Pr
 	const db = await openIndexedDb(userId);
 	if (!db) return;
 	await new Promise<void>((resolve) => {
-		const finish = () => {
-			db.close();
-			resolve();
-		};
 		try {
 			const tx = db.transaction(STORE_NAME, 'readwrite');
 			tx.objectStore(STORE_NAME).delete(objectId);
-			tx.oncomplete = finish;
-			tx.onerror = finish;
-			tx.onabort = finish;
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => resolve();
+			tx.onabort = () => resolve();
 		} catch {
-			finish();
+			resolve();
 		}
 	});
 }
@@ -380,10 +407,6 @@ interface OpenRecordEntry {
 	view: Promise<FlowObjectView>;
 }
 
-async function loadLoro(): Promise<typeof import('loro-crdt')> {
-	return import('loro-crdt');
-}
-
 function fromBase64(value: string): Uint8Array {
 	const binary = atob(value);
 	const out = new Uint8Array(binary.length);
@@ -401,6 +424,10 @@ function fromBase64(value: string): Uint8Array {
 export class FlowObjectRepository {
 	private readonly open_ = new Map<string, OpenEntry>();
 	private readonly opening_ = new Map<string, Promise<OpenEntry>>();
+	private readonly getting_ = new Map<
+		string,
+		{ epoch: number; promise: Promise<ApiResult<FlowObjectView>> }
+	>();
 	private readonly transferHolds = new Map<string, Set<string>>();
 	private readonly options: FlowObjectRepositoryOptions;
 	private outboxStore: Promise<OutboxStore> | null = null;
@@ -486,8 +513,18 @@ export class FlowObjectRepository {
 			let entry: OpenEntry;
 			try {
 				entry = await joining;
-			} catch {
-				// The first open failed or was cancelled by its own caller: this one starts afresh.
+			} catch (error) {
+				// Permanent refusals (such as 403 origin_not_allowlisted / forbidden) fail fast
+				// instead of retrying behind another concurrent open.
+				if (
+					error &&
+					typeof error === 'object' &&
+					'recoverable' in error &&
+					(error as FlowError).recoverable === false
+				) {
+					throw error;
+				}
+				// The first open failed transiently or was cancelled by its own caller: start afresh.
 				return this.open(input);
 			}
 			if (!apiClient.isAuthSessionEpoch(entry.ownerAuthEpoch))
@@ -520,7 +557,7 @@ export class FlowObjectRepository {
 		if (input.object && input.object.id === input.objectId) {
 			object = input.object;
 		} else {
-			const objectResult = await flowApi.getObject(input.objectId);
+			const objectResult = await this.get(input.objectId);
 			if (objectResult.code !== 0 || !objectResult.data) {
 				throw {
 					...(flowErrorFromEnvelope(objectResult) ?? {
@@ -579,7 +616,6 @@ export class FlowObjectRepository {
 					);
 					void writeCachedSnapshot(userId, {
 						objectId: input.objectId,
-						snapshotBytes: target.export({ mode: 'snapshot' }),
 						headSeq: payload.headSeq,
 						headFrontier: payload.headFrontier,
 						cachedAt: Date.now()
@@ -797,7 +833,7 @@ export class FlowObjectRepository {
 		// snapshot loads, then gets overwritten wholesale by the first `onSnapshot` above. Not a
 		// second writable source -- `doc` is not mutated from this branch, only read for a
 		// display-only best-effort seed value that the projection re-derives from the real doc.
-		const cached = await readCachedSnapshot(userId, input.objectId);
+		const cached = await readCachedHead(userId, input.objectId);
 		if (cached && !input.signal.aborted) {
 			projection.applyEngineDiff(
 				{ documentId: object.document_id } satisfies EngineDiff,
@@ -806,10 +842,15 @@ export class FlowObjectRepository {
 		}
 
 		// The permission re-check runs beside the connect: a `view`/`comment` user gets a
-		// read-only canvas before the editor ever mounts (`ADR-0012`: "`view` 只读").
+		// read-only canvas before the editor ever mounts (`ADR-0012`: "`view` 只读"). Reuse
+		// `permitted_actions` already returned on the freshly loaded object instead of issuing a
+		// duplicate GET /api/v2/flow/objects/{id}.
 		let writable_: boolean;
 		try {
-			[writable_] = await Promise.all([this.canWrite(input.objectId), session.connect(handle)]);
+			const canWritePromise = object.permitted_actions
+				? Promise.resolve(object.permitted_actions.includes('edit'))
+				: this.canWrite(input.objectId);
+			[writable_] = await Promise.all([canWritePromise, session.connect(handle)]);
 			if (!apiClient.isAuthSessionEpoch(authEpoch) || this.currentUserId() !== userId)
 				throw { code: 'unauthenticated', recoverable: true } satisfies FlowError;
 		} catch (error) {
@@ -1465,6 +1506,7 @@ export class FlowObjectRepository {
 			await this.close(id);
 		}
 		this.records_.clear();
+		this.getting_.clear();
 	}
 
 	getProjection(objectId: string): Readable<ObjectProjection> {
@@ -1598,13 +1640,32 @@ export class FlowObjectRepository {
 	 * session or an engine doc. Used by surfaces that only need the accepted head (title, type,
 	 * `document_seq`, `frontier`), e.g. the conversion wizard. Returns the raw `ApiResult`. */
 	async get(objectId: string): Promise<ApiResult<FlowObjectView>> {
-		const result = await flowApi.getObject(objectId);
-		const entry = this.open_.get(objectId);
-		if (result.code === 0 && result.data && entry && this.currentUserId() === entry.ownerUserId) {
-			entry.metadataStore.set(result.data);
-			Object.assign(entry.handle.object, result.data);
+		const epoch = apiClient.getAuthSessionEpoch();
+		const existing = this.getting_.get(objectId);
+		if (existing && existing.epoch === epoch) {
+			return existing.promise;
 		}
-		return result;
+		const promise = (async () => {
+			const result = await flowApi.getObject(objectId);
+			const entry = this.open_.get(objectId);
+			if (
+				result.code === 0 &&
+				result.data &&
+				entry &&
+				this.currentUserId() === entry.ownerUserId &&
+				apiClient.isAuthSessionEpoch(epoch)
+			) {
+				entry.metadataStore.set(result.data);
+				Object.assign(entry.handle.object, result.data);
+			}
+			return result;
+		})().finally(() => {
+			if (this.getting_.get(objectId)?.promise === promise) {
+				this.getting_.delete(objectId);
+			}
+		});
+		this.getting_.set(objectId, { epoch, promise });
+		return promise;
 	}
 
 	// v0.8 workspace operations reads (`surface-coverage-v1.md`: admin health / lag / integrity

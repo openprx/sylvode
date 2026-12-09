@@ -50,6 +50,8 @@
   --color-on-success: var(--rf-on-success);
   --color-warning: var(--rf-warning);
   --color-warning-bg: var(--rf-warning-bg);
+  --color-info: var(--rf-info);
+  --color-info-bg: var(--rf-info-bg);
   --color-danger: var(--rf-danger);
   --color-danger-bg: var(--rf-danger-bg);
   --color-on-danger: var(--rf-on-danger);
@@ -72,6 +74,8 @@
   --radius-card: var(--rf-radius-card);
   --radius-dialog: var(--rf-radius-dialog);
 
+  --shadow-card: var(--rf-shadow-card);
+  --shadow-card-hover: var(--rf-shadow-card-hover);
   --shadow-overlay: var(--rf-shadow-overlay);
   --shadow-modal: var(--rf-shadow-modal);
 
@@ -150,7 +154,25 @@
     transform: translateY(0);
   }
 }
-/* Reduced motion keeps the fade and drops the 8px travel. */
+@keyframes site-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.site-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--rf-surface) 25%,
+    var(--rf-selected) 50%,
+    var(--rf-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: site-shimmer 1.6s ease-in-out infinite;
+}
+/* Reduced motion keeps the fade and drops the 8px travel and shimmer sweep. */
 @media (prefers-reduced-motion: reduce) {
   @keyframes site-slide-in {
     from {
@@ -159,6 +181,10 @@
     to {
       opacity: 1;
     }
+  }
+  .site-skeleton {
+    animation: none;
+    background: var(--rf-surface);
   }
 }
 
@@ -190,7 +216,7 @@
   margin: 0 0 0.75em;
 }
 .sv-markdown ul {
-  padding-left: 1.25em;
+  padding-inline-start: 1.25em;
   list-style: disc;
 }
 .sv-markdown a {
@@ -199,7 +225,21 @@
 }
 .sv-markdown code {
   font-family: var(--rf-font-mono-stack);
-  font-size: 0.92em;
+  font-size: 0.9em;
+  border-radius: var(--rf-radius-xs);
+  background: var(--rf-surface);
+  padding: 0.1em 0.35em;
+}
+.sv-markdown pre {
+  overflow-x: auto;
+  border-radius: var(--rf-radius-md);
+  border: 1px solid var(--rf-line);
+  background: var(--rf-surface);
+  padding: 0.875rem 1rem;
+}
+.sv-markdown pre code {
+  background: transparent;
+  padding: 0;
 }
 
 .layout-cell-label {
@@ -238,7 +278,7 @@
 .record-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 1.25rem;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -246,6 +286,6 @@
 
 @media (min-width: 640px) {
   .record-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   }
 }

@@ -2255,6 +2255,17 @@ impl Worker {
             .and_then(|word| sylvode_prereq::Checker::new(sylvode_prereq::InstallKind::RunnerTmux).locate(word))
             .ok_or_else(|| "the launch command of the CLI was not found on this runner".to_string())?;
         let argv = match task.cli.as_str() {
+            "claude" => {
+                let claude_json = state.claude_mcp_json(&task.bot.bot_id);
+                let claude_settings = state.claude_settings(&self.name);
+                let files = LaunchFiles {
+                    claude_mcp_json: &claude_json,
+                    claude_settings: &claude_settings,
+                    runner_exe: &self.shared.runner_exe,
+                    hook_socket: &socket,
+                };
+                launch::session_argv(&program, &config.cli.claude, &files)
+            }
             "codex" => {
                 let toml = state.mcp_toml(&task.bot.bot_id);
                 let files = launch::CodexLaunchFiles {
@@ -2270,17 +2281,7 @@ impl Worker {
                 let agy_json = state.agy_settings_json(&task.bot.bot_id);
                 launch::agy_session_argv(&program, &config.cli.agy, &agy_json)
             }
-            _ => {
-                let claude_json = state.claude_mcp_json(&task.bot.bot_id);
-                let claude_settings = state.claude_settings(&self.name);
-                let files = LaunchFiles {
-                    claude_mcp_json: &claude_json,
-                    claude_settings: &claude_settings,
-                    runner_exe: &self.shared.runner_exe,
-                    hook_socket: &socket,
-                };
-                launch::session_argv(&program, &config.cli.claude, &files)
-            }
+            _ => launch::generic_session_argv(&program, &settings.launch_command),
         }
         .map_err(|e| {
             tracing::error!("launch refused for session {}: {e}", self.name.as_str());
@@ -2490,7 +2491,7 @@ fn process_names(config: &Config, cli: &str) -> Vec<String> {
     config
         .runner
         .cli_settings(cli)
-        .map_or_else(|| vec![cli.to_string()], |settings| settings.process_names.to_vec())
+        .map_or_else(|| vec![cli.to_string()], |settings| settings.process_names)
 }
 
 /// codex takes a submitted paste a moment late: up to two Enter retries, never closer than one

@@ -2,7 +2,7 @@
 	"shell": {
 		"destinations": {
 			"home": "Home",
-			"projects": "Projects",
+			"projects": "Spaces",
 			"flow": "Flow",
 			"governance": "Governance",
 			"settings": "Settings",
@@ -14,7 +14,10 @@
 				"account": "Account",
 				"workspace": "Workspace",
 				"instance": "Instance",
-				"project": "Project settings"
+				"project": "Project settings",
+				"projectAutomation": "Agents & Automation",
+				"projectAlerts": "Alerts & Webhooks",
+				"projectStructure": "Structure & Extensions"
 			},
 			"chooseWorkspace": "Choose a workspace…",
 			"profile": "Profile and appearance",
@@ -28,10 +31,11 @@
 			"dashboard": "Dashboard",
 			"users": "Users",
 			"system": "System",
-			"projectPlugins": "Plugins",
+			"projectPlugins": "Plugins & Extensions",
+			"projectAlertsHub": "Alert Intake & Rules",
 			"installations": "Installations",
-			"navigation": "Navigation",
-			"drafts": "Drafts"
+			"navigation": "Sidebar Navigation",
+			"drafts": "Approval Queue"
 		},
 		"pageTitle": {
 			"projectApps": "Sylvode - Apps"

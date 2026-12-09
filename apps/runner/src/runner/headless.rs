@@ -82,7 +82,13 @@ pub fn prepare(config: &Config, state: &StateDir, accepted: &Accepted, mcp_serve
         ),
         "codex" => launch::codex_headless_argv(&accepted.program, &runner.cli.codex, mcp_server, &toml, prompt),
         "agy" => launch::agy_headless_argv(&accepted.program, &runner.cli.agy, &agy_json, prompt),
-        _ => launch::opencode_headless_argv(&accepted.program, &runner.cli.opencode, prompt),
+        "opencode" => launch::opencode_headless_argv(&accepted.program, &runner.cli.opencode, prompt),
+        other => match runner.resolve_cli(other) {
+            Some(resolved) => launch::generic_headless_argv(&accepted.program, &resolved.headless_args, prompt),
+            None => Err(launch::LaunchError::Unsafe(format!(
+                "CLI `{other}` is not configured on this runner"
+            ))),
+        },
     };
     let args = args.map_err(|e| {
         tracing::error!("headless launch refused: {e}");

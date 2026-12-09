@@ -17,6 +17,8 @@
 		/** Defaults to the shared "Cancel". */
 		cancelLabel?: string;
 		busy?: boolean;
+		confirmDisabled?: boolean;
+		confirmDisabledReason?: string;
 		testId?: string;
 		/** What happens, what is kept, and that it cannot be undone. */
 		children: Snippet;
@@ -31,6 +33,8 @@
 		busyLabel,
 		cancelLabel,
 		busy = false,
+		confirmDisabled = false,
+		confirmDisabledReason,
 		testId,
 		children
 	}: Props = $props();
@@ -44,6 +48,8 @@
 		</Button>
 		<Button
 			variant="danger"
+			disabled={confirmDisabled}
+			disabledReason={confirmDisabledReason}
 			loading={busy}
 			loadingLabel={busyLabel}
 			title={confirmLabel}

@@ -69,7 +69,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("forms.records.restore/child", Post, "/api/v1/form-records/{record_id}/children/{child_record_id}/restore", Project(Find::Table("form_records","record_id")), Write),
     console("forms.records.update/payment_start", Post, "/api/v1/form-records/{record_id}/fields/{field}/payment/start", Project(Find::Table("form_records","record_id")), Write).no_plugin(),
     console("forms.records.update/payment_mock", Post, "/api/v1/form-records/{record_id}/fields/{field}/payment/mock", Project(Find::Table("form_records","record_id")), Write).no_plugin(),
-    console("forms.records.update/transition", Post, "/api/v1/form-records/{record_id}/transitions/{key}", Project(Find::Table("form_records","record_id")), Write).no_plugin(),
+    bot("forms.records.update/transition", Post, "/api/v1/form-records/{record_id}/transitions/{key}", Project(Find::Table("form_records","record_id")), Write).no_plugin(),
     bot("forms.records.update", Patch, "/api/v1/form-records/{record_id}", Project(Find::Table("form_records","record_id")), Write).oauth(),
     bot("forms.records.update/child", Patch, "/api/v1/form-records/{record_id}/children/{child_record_id}", Project(Find::Table("form_records","record_id")), Write),
     bot("forms.records.update/children_add", Post, "/api/v1/form-records/{record_id}/children", Project(Find::Table("form_records","record_id")), Write),
@@ -93,7 +93,7 @@ mod tests {
     fn the_classes_of_the_area() {
         assert_eq!(
             bot_class_counts(ENTRIES),
-            BTreeMap::from([("no project", 1), ("project-resolved", 68)]),
+            BTreeMap::from([("no project", 1), ("project-resolved", 69)]),
             "the classes of the forms routes changed"
         );
     }

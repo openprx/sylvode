@@ -51,7 +51,14 @@
 	const transformCount = $derived(
 		Array.isArray(field.rulesExtra.transform) ? field.rulesExtra.transform.length : 0
 	);
+	const DEV_RULE_KINDS = new Set<string>(['pattern', 'cel', 'plugin']);
+	const basicAddable = $derived(addable.filter((kind) => !DEV_RULE_KINDS.has(kind)));
+	const devAddable = $derived(addable.filter((kind) => DEV_RULE_KINDS.has(kind)));
+	const indexedRules = $derived(field.rules.map((rule, index) => ({ rule, index })));
+	const basicRules = $derived(indexedRules.filter((entry) => !DEV_RULE_KINDS.has(entry.rule.kind)));
+	const devRules = $derived(indexedRules.filter((entry) => DEV_RULE_KINDS.has(entry.rule.kind)));
 	let newKind = $state<RuleKind | ''>('');
+	let newDevKind = $state<RuleKind | ''>('');
 	let sample = $state('');
 	let recordText = $state('');
 	let serverResult = $state<ServerCheck | null>(null);
@@ -82,6 +89,12 @@
 		if (!newKind || field.rules.length >= MAX_VALIDATE_RULES) return;
 		setRules([...field.rules, blankRuleDraft(newKind)]);
 		newKind = '';
+	}
+
+	function addDevRule() {
+		if (!newDevKind || field.rules.length >= MAX_VALIDATE_RULES) return;
+		setRules([...field.rules, blankRuleDraft(newDevKind)]);
+		newDevKind = '';
 	}
 
 	function hasOp(op: string): boolean {
@@ -228,7 +241,7 @@
 		<p class="text-meta text-fg-muted">{$t('lowcode.forms.rules.noneForType')}</p>
 	{/if}
 
-	{#each field.rules as rule, index (index)}
+	{#snippet ruleCard(rule: RuleDraft, index: number)}
 		{@const problem = checkRuleDraft(rule, field.type)}
 		<div
 			class="space-y-2 rounded-control border p-2 {problem ? 'border-danger' : 'border-line'}"
@@ -390,9 +403,13 @@
 				</p>
 			{/if}
 		</div>
+	{/snippet}
+
+	{#each basicRules as entry (entry.index)}
+		{@render ruleCard(entry.rule, entry.index)}
 	{/each}
 
-	{#if addable.length > 0}
+	{#if basicAddable.length > 0}
 		<div class="flex items-center gap-2">
 			<select
 				class="{controlClass} flex-1"
@@ -401,7 +418,7 @@
 				data-rule-add-kind
 			>
 				<option value="">{$t('lowcode.forms.rules.choose')}</option>
-				{#each addable as kind (kind)}
+				{#each basicAddable as kind (kind)}
 					<option value={kind}>{$t(`lowcode.forms.rules.kinds.${kind}`)}</option>
 				{/each}
 			</select>
@@ -423,81 +440,131 @@
 		</p>
 	{/if}
 
-	{#if descriptor.allowedRules.length > 0}
-		<div class="space-y-2 rounded-control bg-surface p-2" data-rule-preview={field.key}>
-			<p class="text-meta font-semibold text-fg">{$t('lowcode.forms.rules.preview')}</p>
-			<input
-				class={controlClass}
-				value={sample}
-				placeholder={$t('lowcode.forms.rules.sample')}
-				aria-label={$t('lowcode.forms.rules.sample')}
-				oninput={(event) => {
-					sample = inputText(event);
-					serverResult = null;
-				}}
-				data-rule-preview-sample
-			/>
-			<textarea
-				class="{controlClass} min-h-12 font-mono text-meta"
-				value={recordText}
-				placeholder={$t('lowcode.forms.rules.otherFields')}
-				aria-label={$t('lowcode.forms.rules.otherFields')}
-				oninput={(event) => {
-					recordText = inputText(event);
-					serverResult = null;
-				}}
-				data-rule-preview-record></textarea>
-			{#if !otherValues.ok}
-				<p class="text-meta text-danger">{$t('lowcode.forms.rules.otherFieldsInvalid')}</p>
-			{/if}
-			<div class="text-meta" data-rule-preview-client={codes(clientVerdict) || 'pass'}>
-				<span class="font-medium text-fg">{$t('lowcode.forms.rules.clientVerdict')}</span>
-				{#if clientVerdict.length === 0}
-					<span class="text-success">{$t('lowcode.forms.rules.pass')}</span>
-				{:else}
-					<ul class="text-warning">
-						{#each clientVerdict as error, index (index)}
-							<li><span class="font-mono">{error.code}</span> · {message(error)}</li>
-						{/each}
-					</ul>
+	{#if descriptor.allowedRules.length > 0 || devRules.length > 0}
+		<details
+			class="rounded-control border border-line bg-nav p-2.5"
+			open={devRules.length > 0}
+			data-developer-rules-disclosure
+		>
+			<summary class="cursor-pointer text-meta font-semibold text-fg-muted">
+				{$t('forms.ux.advancedDeveloperRules')}
+			</summary>
+
+			<div class="mt-2.5 space-y-3">
+				<p class="text-caption text-fg-muted">{$t('forms.ux.developerRulesNote')}</p>
+
+				{#each devRules as entry (entry.index)}
+					{@render ruleCard(entry.rule, entry.index)}
+				{/each}
+
+				{#if devAddable.length > 0}
+					<div class="flex items-center gap-2">
+						<select
+							class="{controlClass} flex-1"
+							bind:value={newDevKind}
+							aria-label={$t('lowcode.forms.rules.add')}
+							data-rule-add-dev-kind
+						>
+							<option value="">{$t('lowcode.forms.rules.choose')}</option>
+							{#each devAddable as kind (kind)}
+								<option value={kind}>{$t(`lowcode.forms.rules.kinds.${kind}`)}</option>
+							{/each}
+						</select>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={!newDevKind || field.rules.length >= MAX_VALIDATE_RULES}
+							onclick={addDevRule}
+						>
+							<Plus class="mr-1 h-4 w-4" aria-hidden="true" />
+							{$t('lowcode.forms.rules.add')}
+						</Button>
+					</div>
 				{/if}
-			</div>
-			{#if oncheckserver}
-				<Button
-					size="sm"
-					variant="secondary"
-					loading={serverChecking}
-					disabled={!otherValues.ok}
-					onclick={() => void checkOnServer()}
-				>
-					{$t('lowcode.forms.rules.checkOnServer')}
-				</Button>
-			{/if}
-			{#if serverResult}
-				{#if 'failure' in serverResult}
-					<p class="text-meta text-danger" data-rule-preview-server="failure">
-						{serverResult.failure}
-					</p>
-				{:else}
-					<div class="text-meta" data-rule-preview-server={codes(serverFieldErrors) || 'pass'}>
-						<span class="font-medium text-fg">{$t('lowcode.forms.rules.serverVerdict')}</span>
-						{#if serverFieldErrors.length === 0}
-							<span class="text-success">{$t('lowcode.forms.rules.pass')}</span>
-						{:else}
-							<ul class="text-danger">
-								{#each serverFieldErrors as error, index (index)}
-									<li><span class="font-mono">{error.code}</span> · {message(error)}</li>
-								{/each}
-							</ul>
+
+				{#if descriptor.allowedRules.length > 0}
+					<div class="space-y-2 rounded-control bg-surface p-2" data-rule-preview={field.key}>
+						<p class="text-meta font-semibold text-fg">{$t('lowcode.forms.rules.preview')}</p>
+						<input
+							class={controlClass}
+							value={sample}
+							placeholder={$t('lowcode.forms.rules.sample')}
+							aria-label={$t('lowcode.forms.rules.sample')}
+							oninput={(event) => {
+								sample = inputText(event);
+								serverResult = null;
+							}}
+							data-rule-preview-sample
+						/>
+						<textarea
+							class="{controlClass} min-h-12 font-mono text-meta"
+							value={recordText}
+							placeholder={$t('lowcode.forms.rules.otherFields')}
+							aria-label={$t('lowcode.forms.rules.otherFields')}
+							oninput={(event) => {
+								recordText = inputText(event);
+								serverResult = null;
+							}}
+							data-rule-preview-record></textarea>
+						{#if !otherValues.ok}
+							<p class="text-meta text-danger">{$t('lowcode.forms.rules.otherFieldsInvalid')}</p>
 						{/if}
-						{#if serverOtherCount > 0}
-							<p class="text-fg-muted">
-								{$t('lowcode.forms.rules.serverOther', { values: { count: serverOtherCount } })}
-							</p>
+						<div class="text-meta" data-rule-preview-client={codes(clientVerdict) || 'pass'}>
+							<span class="font-medium text-fg">{$t('lowcode.forms.rules.clientVerdict')}</span>
+							{#if clientVerdict.length === 0}
+								<span class="text-success">{$t('lowcode.forms.rules.pass')}</span>
+							{:else}
+								<ul class="text-warning">
+									{#each clientVerdict as error, index (index)}
+										<li><span class="font-mono">{error.code}</span> · {message(error)}</li>
+									{/each}
+								</ul>
+							{/if}
+						</div>
+						{#if oncheckserver}
+							<Button
+								size="sm"
+								variant="secondary"
+								loading={serverChecking}
+								disabled={!otherValues.ok}
+								onclick={() => void checkOnServer()}
+							>
+								{$t('lowcode.forms.rules.checkOnServer')}
+							</Button>
+						{/if}
+						{#if serverResult}
+							{#if 'failure' in serverResult}
+								<p class="text-meta text-danger" data-rule-preview-server="failure">
+									{serverResult.failure}
+								</p>
+							{:else}
+								<div
+									class="text-meta"
+									data-rule-preview-server={codes(serverFieldErrors) || 'pass'}
+								>
+									<span class="font-medium text-fg">{$t('lowcode.forms.rules.serverVerdict')}</span>
+									{#if serverFieldErrors.length === 0}
+										<span class="text-success">{$t('lowcode.forms.rules.pass')}</span>
+									{:else}
+										<ul class="text-danger">
+											{#each serverFieldErrors as error, index (index)}
+												<li><span class="font-mono">{error.code}</span> · {message(error)}</li>
+											{/each}
+										</ul>
+									{/if}
+									{#if serverOtherCount > 0}
+										<p class="text-fg-muted">
+											{$t('lowcode.forms.rules.serverOther', {
+												values: { count: serverOtherCount }
+											})}
+										</p>
+									{/if}
+								</div>
+							{/if}
 						{/if}
 					</div>
 				{/if}
-			{/if}
-		</div>
+			</div>
+		</details>
 	{/if}
 </div>

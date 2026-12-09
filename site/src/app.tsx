@@ -1,11 +1,12 @@
 import { browserHistory, createRouter, hashHistory, useLocation } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
-import { Menu } from "lucide";
+import { LogOut, Menu, User } from "lucide";
 import { createSignal, For, lazy, Show } from "solid-js";
 import { ConfirmHost } from "./components/confirm";
 import { Button, Icon, Modal, ThemeToggle, Toaster } from "./components/ui";
 import { assignRoute, isHashRouting, routerBase, stripBase, withBase } from "./lib/base";
 import { bindingLabel, detectLocale, pickText, translate } from "./lib/i18n";
+import { applyDocumentLocale, detectSiteLocale } from "./lib/locale";
 import { resolveSlug, SiteProvider, useSite } from "./lib/site/store";
 import type { ManifestPage } from "./lib/site/types";
 
@@ -73,10 +74,10 @@ interface NavEntry {
 }
 
 const NAV_LINK =
-  "inline-flex items-center border-0 border-b-2 border-transparent no-underline text-secondary hover:text-text aria-[current=page]:border-primary aria-[current=page]:font-medium aria-[current=page]:text-text pointer-coarse:min-h-[44px]";
+  "inline-flex items-center rounded-full px-3.5 py-1.5 text-small font-medium no-underline text-secondary transition-colors hover:bg-hover hover:text-text aria-[current=page]:bg-surface-white aria-[current=page]:text-text aria-[current=page]:shadow-card aria-[current=page]:ring-1 aria-[current=page]:ring-line pointer-coarse:min-h-[44px]";
 
 const SHEET_LINK =
-  "inline-flex min-h-[44px] items-center rounded-button px-3 no-underline text-secondary hover:text-text aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-text";
+  "inline-flex min-h-[44px] items-center rounded-lg px-3.5 no-underline text-body text-secondary transition-colors hover:bg-hover hover:text-text aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-text";
 
 function Header(): JSX.Element {
   const site = useSite();
@@ -125,6 +126,8 @@ function Header(): JSX.Element {
       assignRoute("/");
     }
   };
+  const siteTitle = () => pickText(site.manifest()?.site.title, site.locale) || "Sylvode";
+  const brandInitial = () => siteTitle().trim().charAt(0).toUpperCase() || "S";
   const accountLabel = () =>
     site.manifest()?.operator?.display_name ||
     site.manifest()?.visitor_email ||
@@ -133,31 +136,47 @@ function Header(): JSX.Element {
     <Show
       when={site.manifest()?.operator || site.manifest()?.visitor_account}
       fallback={
-        <a href={withBase("/login")} class={`${NAV_LINK} text-button`}>
+        <a
+          href={withBase("/login")}
+          class="inline-flex h-[var(--rf-control-height-sm)] items-center justify-center rounded-full bg-primary px-4 text-small font-medium text-on-primary no-underline transition-opacity hover:opacity-90"
+        >
           {site.t("nav.login")}
         </a>
       }
     >
-      <span class="flex items-center gap-2 text-small">
+      <div class="flex flex-wrap items-center gap-2 text-small">
         <Show when={accountLabel()}>
-          <span class="truncate max-w-44 text-secondary">{accountLabel()}</span>
+          <span class="inline-flex max-w-48 items-center gap-1.5 rounded-full border border-line bg-surface-white px-3 py-1 text-small text-text shadow-card">
+            <Icon icon={User} size={14} class="shrink-0 text-secondary" />
+            <span class="truncate">{accountLabel()}</span>
+          </span>
         </Show>
         <Button variant="ghost" size="sm" onClick={() => void logout()}>
+          <Icon icon={LogOut} size={14} />
           {site.t("nav.logout")}
         </Button>
-      </span>
+      </div>
     </Show>
   );
   return (
-    <header class="flex items-center justify-between gap-3 border-b border-line bg-nav px-4 min-h-14 sm:px-6 sm:gap-4">
-      <nav class="flex min-w-0 items-center gap-5 text-button" aria-label={site.t("nav.menu")}>
+    <header class="sticky top-0 z-30 border-b border-line bg-nav/85 backdrop-blur-md">
+      <div class="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
         <a
           href={withBase("/")}
-          class="inline-flex items-center truncate font-semibold text-text no-underline pointer-coarse:min-h-[44px]"
+          class="inline-flex min-w-0 shrink-0 items-center gap-2.5 font-semibold tracking-tight text-text no-underline pointer-coarse:min-h-[44px]"
         >
-          {pickText(site.manifest()?.site.title, site.locale) || "Sylvode"}
+          <span
+            aria-hidden="true"
+            class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-small font-semibold text-on-primary"
+          >
+            {brandInitial()}
+          </span>
+          <span class="truncate text-subheading">{siteTitle()}</span>
         </a>
-        <div class="hidden items-center gap-5 sm:flex">
+        <nav
+          class="hidden min-w-0 flex-1 items-center justify-center gap-1 sm:flex"
+          aria-label={site.t("nav.menu")}
+        >
           <For each={entries()}>
             {(entry) => (
               <a href={entry.href} class={NAV_LINK} aria-current={current(entry.route)}>
@@ -165,49 +184,62 @@ function Header(): JSX.Element {
               </a>
             )}
           </For>
-        </div>
-      </nav>
-      <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-        <Show when={import.meta.env.VITE_SV_SITE_MOCK === "1"}>
-          <span
-            class="hidden text-meta text-warning bg-warning-bg rounded-chip px-2 sm:inline"
-            data-mock-banner
-          >
-            {site.t("app.mock")}
-          </span>
-        </Show>
-        <div class="hidden sm:block">{account()}</div>
-        <ThemeToggle />
-        <div class="sm:hidden">
-          <Modal
-            open={menuOpen()}
-            onOpenChange={setMenuOpen}
-            title={site.t("nav.menu")}
-            trigger={
-              <Button variant="ghost" size="sm" aria-label={site.t("nav.menu")}>
-                <Icon icon={Menu} />
-              </Button>
-            }
-          >
-            <nav class="flex flex-col" aria-label={site.t("nav.menu")}>
-              <For each={entries()}>
-                {(entry) => (
-                  <a
-                    href={entry.href}
-                    class={SHEET_LINK}
-                    aria-current={current(entry.route)}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    {entry.label}
-                  </a>
-                )}
-              </For>
-            </nav>
-            <div class="mt-4 border-t border-line pt-4">{account()}</div>
-          </Modal>
+        </nav>
+        <div class="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <Show when={import.meta.env.VITE_SV_SITE_MOCK === "1"}>
+            <span
+              class="hidden rounded-full border border-warning/25 bg-warning-bg px-2.5 py-0.5 text-meta font-medium text-warning sm:inline-flex"
+              data-mock-banner
+            >
+              {site.t("app.mock")}
+            </span>
+          </Show>
+          <div class="hidden sm:block">{account()}</div>
+          <ThemeToggle />
+          <div class="sm:hidden">
+            <Modal
+              open={menuOpen()}
+              onOpenChange={setMenuOpen}
+              title={site.t("nav.menu")}
+              trigger={
+                <Button variant="ghost" size="sm" aria-label={site.t("nav.menu")}>
+                  <Icon icon={Menu} />
+                </Button>
+              }
+            >
+              <nav class="flex flex-col gap-1" aria-label={site.t("nav.menu")}>
+                <For each={entries()}>
+                  {(entry) => (
+                    <a
+                      href={entry.href}
+                      class={SHEET_LINK}
+                      aria-current={current(entry.route)}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      {entry.label}
+                    </a>
+                  )}
+                </For>
+              </nav>
+              <div class="mt-4 border-t border-line pt-4">{account()}</div>
+            </Modal>
+          </div>
         </div>
       </div>
     </header>
+  );
+}
+
+function Footer(): JSX.Element {
+  const site = useSite();
+  const title = () => pickText(site.manifest()?.site.title, site.locale) || "Sylvode";
+  return (
+    <footer class="mt-auto border-t border-line bg-nav/60">
+      <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-small text-secondary sm:px-6">
+        <span class="font-medium text-text">{title()}</span>
+        <span class="text-meta text-secondary">{site.t("footer.poweredBy")}</span>
+      </div>
+    </footer>
   );
 }
 
@@ -219,21 +251,27 @@ function Confirm(): JSX.Element {
 }
 
 function Shell(props: { children?: JSX.Element }): JSX.Element {
+  applyDocumentLocale(detectSiteLocale());
   const slug = resolveSlug();
   return (
     <div class="min-h-screen flex flex-col">
       <Show
         when={slug}
         fallback={
-          <main class="flex-1 w-full max-w-5xl mx-auto px-6 py-8">
-            <p>{translate(detectLocale(), "app.noSite")}</p>
+          <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+            <div class="mx-auto max-w-md rounded-xl border border-line bg-surface-white p-6 text-center shadow-card">
+              <p class="m-0 text-small text-secondary">{translate(detectLocale(), "app.noSite")}</p>
+            </div>
           </main>
         }
       >
         {(value) => (
           <SiteProvider slug={value()}>
             <Header />
-            <main class="flex-1 w-full max-w-5xl mx-auto px-6 py-8">{props.children}</main>
+            <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+              {props.children}
+            </main>
+            <Footer />
             <Confirm />
           </SiteProvider>
         )}

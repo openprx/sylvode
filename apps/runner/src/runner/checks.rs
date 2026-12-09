@@ -339,18 +339,14 @@ pub async fn check_delivery(ctx: Context<'_>, payload: &Value) -> Verdict {
         }
     };
     tracing::info!(directory = ?dir, checked = dir_checked, "working directory");
-    let (enabled, binary) = match cli.as_str() {
-        "claude" => (true, &runner.cli.claude.binary),
-        "codex" => (runner.cli.codex.enabled, &runner.cli.codex.binary),
-        "opencode" => (runner.cli.opencode.enabled, &runner.cli.opencode.binary),
-        "agy" => (runner.cli.agy.enabled, &runner.cli.agy.binary),
-        _ => return refuse("cli_unavailable", "the project's CLI is not known to this runner"),
+    let Some(resolved_cli) = runner.resolve_cli(&cli) else {
+        return refuse("cli_unavailable", "the project's CLI is not known to this runner");
     };
-    if !enabled {
+    if !resolved_cli.enabled {
         return refuse("cli_disabled", format!("the {cli} CLI is not enabled on this runner"));
     }
     let finder = Checker::new(InstallKind::RunnerHeadless);
-    let Some(program) = finder.locate(binary) else {
+    let Some(program) = finder.locate(&resolved_cli.binary) else {
         return refuse("cli_unavailable", format!("the {cli} CLI was not found on this runner"));
     };
     let Some(mcp_server) = finder.locate(&runner.mcp.server_binary) else {

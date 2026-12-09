@@ -6,7 +6,9 @@
 //! revoke, the reads and the invocation log are for people with a console session only. The invoke
 //! route is for a console session too: bots do not invoke actions yet (lead decision C1-2).
 
-use crate::catalogue::types::dsl::{Admin, Entry, Get, Own, Post, Read, WorkspaceAdmin, Write, bot, console};
+use crate::catalogue::types::dsl::{
+    Admin, Delete, Entry, Get, Own, Post, Public, Put, Read, Secret, WorkspaceAdmin, Write, bot, console,
+};
 
 #[rustfmt::skip]
 pub static ENTRIES: &[Entry] = &[
@@ -24,6 +26,20 @@ pub static ENTRIES: &[Entry] = &[
     console("extensions.invocations.read", Get, "/api/v1/installations/{installation_id}/invocations", WorkspaceAdmin, Read),
     console("extensions.invocations.read/calls", Get, "/api/v1/installations/{installation_id}/calls", WorkspaceAdmin, Read),
     console("extensions.actions.invoke", Post, "/api/v1/installations/{installation_id}/actions/{action}", Own, Write),
+    bot("extensions.settings.read", Get, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/settings", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.settings.update", Put, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/settings", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.secrets.read", Get, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.secrets.update", Put, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets", WorkspaceAdmin, Secret).no_plugin(),
+    bot("extensions.secrets.delete", Delete, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/secrets", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.egress.read", Get, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.egress.create", Post, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.egress.delete", Delete, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/egress", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.jobs.read", Get, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/jobs", WorkspaceAdmin, Admin).no_plugin(),
+    bot("extensions.jobs.run/replay", Post, "/api/v1/workspaces/{workspace_id}/installations/{installation_id}/jobs/{job_id}/replay", WorkspaceAdmin, Admin).no_plugin(),
+    bot("payments.gateways.read", Get, "/api/v1/workspaces/{workspace_id}/projects/{project_id}/payment-gateways", WorkspaceAdmin, Admin).no_plugin(),
+    bot("payments.gateways.update", Put, "/api/v1/workspaces/{workspace_id}/projects/{project_id}/payment-gateways", WorkspaceAdmin, Admin).no_plugin(),
+    // Signed provider webhook endpoint; authenticates cryptographic provider signatures in-handler.
+    console("payments.webhooks.create", Post, "/api/v1/payments/webhooks/{workspace_id}/{provider_key}", Public, Write).no_plugin(),
 ];
 
 #[cfg(test)]
@@ -37,7 +53,7 @@ mod tests {
     fn the_classes_of_the_area() {
         assert_eq!(
             bot_class_counts(ENTRIES),
-            BTreeMap::from([("admin", 3)]),
+            BTreeMap::from([("admin", 15)]),
             "the classes of the extensions routes changed"
         );
     }

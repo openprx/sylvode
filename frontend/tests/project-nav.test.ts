@@ -34,14 +34,14 @@ function ids(node: TreeNode, out: string[] = []): string[] {
 	return out;
 }
 
-suite.check('code project: overview, issues, board, cycles, forms', () => {
+suite.check('code project: overview, issues, board, cycles, forms, apps, sites', () => {
 	const tree = projectTree({ ...input, project: code });
 	assertEqual(tree.kind, 'project', 'kind');
 	assertEqual(tree.label, 'Core', 'label');
 	assertEqual(tree.href, base('p1'), 'row goes to the overview');
 	assertDeepEqual(
 		kinds(tree),
-		['overview', 'issues', 'board', 'cycles', 'forms', 'sites'],
+		['overview', 'issues', 'board', 'cycles', 'forms', 'apps', 'sites'],
 		'children'
 	);
 	assertEqual(tree.children?.[0].label, 'T(shell.projectNav.overview)', 'translated');
@@ -51,7 +51,7 @@ suite.check('code project: overview, issues, board, cycles, forms', () => {
 suite.check('custom_form project has no overview and opens on forms', () => {
 	const tree = projectTree({ ...input, project: forms });
 	assertEqual(tree.href, `${base('p2')}/forms`, 'row href');
-	assertDeepEqual(kinds(tree), ['forms', 'sites'], 'children');
+	assertDeepEqual(kinds(tree), ['forms', 'apps', 'sites'], 'children');
 	assertEqual(projectHome(W, forms), `${base('p2')}/forms`, 'projectHome');
 	assertEqual(projectHome(W, code), base('p1'), 'projectHome code');
 });
@@ -82,14 +82,14 @@ suite.check('All forms appears past 100 forms', () => {
 	assertEqual(last?.href, `${base('p2')}/forms`, 'href');
 });
 
-suite.check('Apps row: count or admin; Settings row: admin only', () => {
+suite.check('Apps row: visible to members and admins; Settings row: admin only', () => {
 	assert(
-		!kinds(projectTree({ ...input, project: forms })).includes('apps'),
-		'hidden for member, unknown count'
+		kinds(projectTree({ ...input, project: forms })).includes('apps'),
+		'visible for member, unknown count'
 	);
 	assert(
-		!kinds(projectTree({ ...input, project: forms, appsCount: 0 })).includes('apps'),
-		'hidden for member, zero'
+		kinds(projectTree({ ...input, project: forms, appsCount: 0 })).includes('apps'),
+		'visible for member, zero legacy count'
 	);
 	assert(
 		kinds(projectTree({ ...input, project: forms, appsCount: 2 })).includes('apps'),
@@ -98,6 +98,7 @@ suite.check('Apps row: count or admin; Settings row: admin only', () => {
 	const admin = projectTree({ ...input, project: forms, isWorkspaceAdmin: true });
 	assertDeepEqual(kinds(admin), ['forms', 'apps', 'sites', 'settings'], 'admin sees all');
 	assertEqual(admin.children?.[1].href, `${base('p2')}/apps`, 'apps href');
+	assertEqual(admin.children?.[1].label, 'T(uxPluginsNav.nav.projectApps)', 'apps label');
 	assertEqual(admin.children?.[2].href, `${base('p2')}/sites`, 'sites href');
 	assertEqual(admin.children?.[3].href, `${base('p2')}/settings`, 'settings href');
 	assert(
@@ -132,35 +133,36 @@ suite.check('settings sections and landing', () => {
 	assertEqual(
 		sections.length,
 		6,
-		'plugins, execution, inbound sources, alert rules, navigation, drafts'
+		'general, execution, drafts, inbound-sources (alerts hub), navigation, plugins'
 	);
-	assertEqual(sections[0].id, 'plugins', 'id');
-	assertEqual(sections[0].href, `${base('p2')}/settings/plugins`, 'href');
-	assertEqual(sections[0].label, 'T(shell.sections.projectPlugins)', 'label');
-	assertEqual(sections[1].id, 'execution', 'execution follows plugins');
+	assertEqual(sections[0].id, 'general', 'general is first');
+	assertEqual(sections[0].href, `${base('p2')}/settings`, 'general href');
+	assertEqual(sections[0].label, 'T(uxP4.projectSettings.navGeneral)', 'general label');
+	assertEqual(sections[1].id, 'execution', 'execution follows general');
 	assertEqual(sections[1].href, `${base('p2')}/settings/execution`, 'execution href');
-	assertEqual(sections[1].label, 'T(execution.connection.title)', 'execution label');
-	assertEqual(sections[2].id, 'inbound-sources', 'inbound sources follow execution');
-	assertEqual(sections[2].href, `${base('p2')}/settings/inbound-sources`, 'inbound sources href');
-	assertEqual(sections[2].label, 'T(inbound.sources.title)', 'inbound sources label');
-	assertEqual(sections[3].id, 'alert-rules', 'alert rules follow inbound sources');
-	assertEqual(sections[3].href, `${base('p2')}/settings/alert-rules`, 'alert rules href');
-	assertEqual(sections[3].label, 'T(inbound.rules.title)', 'alert rules label');
-	assertEqual(sections[4].id, 'navigation', 'navigation follows alert rules');
+	assertEqual(sections[1].label, 'T(uxP4.projectSettings.navExecution)', 'execution label');
+	assertEqual(sections[2].id, 'drafts', 'drafts follows execution');
+	assertEqual(sections[2].href, `${base('p2')}/settings/drafts`, 'drafts href');
+	assertEqual(sections[3].id, 'inbound-sources', 'alerts hub follows drafts');
+	assertEqual(sections[3].href, `${base('p2')}/settings/inbound-sources`, 'alerts hub href');
+	assertEqual(sections[3].label, 'T(shell.sections.projectAlertsHub)', 'alerts hub label');
+	assertDeepEqual(sections[3].alsoMatches, ['alert-rules'], 'alerts hub also matches alert-rules');
+	assertEqual(sections[4].id, 'navigation', 'navigation follows alerts hub');
 	assertEqual(sections[4].href, `${base('p2')}/settings/navigation`, 'navigation href');
-	assertEqual(sections[5].id, 'drafts', 'drafts follow navigation');
-	assertEqual(sections[5].href, `${base('p2')}/settings/drafts`, 'drafts href');
+	assertEqual(sections[5].id, 'plugins', 'plugins follows navigation');
+	assertEqual(sections[5].href, `${base('p2')}/settings/plugins`, 'plugins href');
+	assertEqual(sections[5].label, 'T(shell.sections.projectPlugins)', 'plugins label');
 	assertEqual(
 		settingsSections('custom_form', false, { base: base('p2') }).some(
-			(x) => x.id === 'alert-rules'
+			(x) => x.id === 'inbound-sources'
 		),
 		false,
-		'members see neither alert section'
+		'members see no alert section'
 	);
 	assertEqual(
 		settingsLanding(W, 'p2', 'custom_form'),
-		`${base('p2')}/settings/plugins`,
-		'landing stays Plugins'
+		`${base('p2')}/settings`,
+		'landing opens Project General Settings'
 	);
 });
 

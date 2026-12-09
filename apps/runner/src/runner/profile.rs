@@ -7,7 +7,7 @@ use super::detect::Dialog;
 
 /// What the runner knows about one CLI.
 pub struct CliProfile {
-    /// `claude`, `codex`, `opencode` or `agy`.
+    /// `claude`, `codex`, `opencode`, `agy` or `prx`.
     pub name: &'static str,
     /// Whether the CLI may run on the tmux channel.
     pub tmux: bool,
@@ -108,22 +108,97 @@ pub static OPENCODE: CliProfile = CliProfile {
     dialogs: opencode_dialogs,
 };
 
-/// agy (Antigravity CLI).
+/// agy (Antigravity CLI, verified against live captures of agy 1.5.23).
 pub static AGY: CliProfile = CliProfile {
     name: "agy",
     tmux: true,
     prompt_glyphs: &['>', '\u{276f}', '\u{203a}'],
     options_use_prompt_glyph: true,
-    placeholders: &["Ask anything", "Type a message"],
+    placeholders: &[
+        "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)",
+        "Accept-edits mode: file edits auto-approved (shift+tab to cycle)",
+        "Plan mode: research & plan only (shift+tab to cycle)",
+        "Ask anything",
+        "Type a message",
+    ],
     pasted_markers: &["[Sylvode", "[Pasted"],
-    footer_bypass: Some("bypass permissions"),
+    footer_bypass: None,
     mcp_probe: Some(McpProbe::AgyMcpList),
     dialogs: agy_dialogs,
 };
 
-/// The profile of the CLI called `name`.
+/// prx (OpenPRX CLI, `prx chat`, verified against live captures of prx 0.9.0).
+pub static PRX: CliProfile = CliProfile {
+    name: "prx",
+    tmux: true,
+    prompt_glyphs: &['\u{203a}', '>', '\u{276f}'],
+    options_use_prompt_glyph: true,
+    placeholders: &["Ask anything", "Type a message", "Send a message", "输入消息", "请输入"],
+    pasted_markers: &["[Sylvode", "[Pasted"],
+    footer_bypass: Some("完全自主"),
+    mcp_probe: None,
+    dialogs: prx_dialogs,
+};
+
+/// Generic fallback profile for additional built-in CLI presets and any custom operator CLI.
+pub static GENERIC: CliProfile = CliProfile {
+    name: "generic",
+    tmux: true,
+    prompt_glyphs: &['>', '\u{276f}', '\u{203a}'],
+    options_use_prompt_glyph: true,
+    placeholders: &["Ask anything", "Type a message", "Send a message"],
+    pasted_markers: &["[Sylvode", "[Pasted"],
+    footer_bypass: None,
+    mcp_probe: None,
+    dialogs: generic_dialogs,
+};
+
+/// The profile of the CLI called `name`. Built-in native profiles (`claude`, `codex`, `opencode`,
+/// `agy`, `prx`) return their verified profile; all other valid CLI identifiers fall back to
+/// [`GENERIC`].
 pub fn profile(name: &str) -> Option<&'static CliProfile> {
-    [&CLAUDE, &CODEX, &OPENCODE, &AGY].into_iter().find(|p| p.name == name)
+    [&CLAUDE, &CODEX, &OPENCODE, &AGY, &PRX]
+        .into_iter()
+        .find(|p| p.name == name)
+        .or_else(|| super::config::is_valid_cli_name(name).then_some(&GENERIC))
+}
+
+fn prx_dialogs(screen: &str) -> Option<Dialog> {
+    if screen.contains("usage limit") || screen.contains("quota exceeded") || screen.contains("rate limit exceeded") {
+        Some(Dialog::UsageLimit)
+    } else if screen.contains("Please log in")
+        || screen.contains("Please sign in")
+        || screen.contains("Select login method")
+        || screen.contains("未登录")
+    {
+        Some(Dialog::NotLoggedIn)
+    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this directory") {
+        Some(Dialog::Trust)
+    } else if screen.contains("需要审批")
+        || screen.contains("Approve command")
+        || screen.contains("Permission required")
+    {
+        Some(Dialog::CommandPermission)
+    } else {
+        None
+    }
+}
+
+fn generic_dialogs(screen: &str) -> Option<Dialog> {
+    if screen.contains("usage limit") || screen.contains("quota exceeded") || screen.contains("rate limit exceeded") {
+        Some(Dialog::UsageLimit)
+    } else if screen.contains("Please log in")
+        || screen.contains("Please sign in")
+        || screen.contains("Select login method")
+    {
+        Some(Dialog::NotLoggedIn)
+    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this directory") {
+        Some(Dialog::Trust)
+    } else if screen.contains("Permission required") || screen.contains("Approve command") {
+        Some(Dialog::CommandPermission)
+    } else {
+        None
+    }
 }
 
 fn opencode_dialogs(screen: &str) -> Option<Dialog> {
@@ -151,7 +226,11 @@ fn agy_dialogs(screen: &str) -> Option<Dialog> {
         || screen.contains("Select login method")
     {
         Some(Dialog::NotLoggedIn)
-    } else if screen.contains("Trust this folder") || screen.contains("Do you trust this workspace") {
+    } else if screen.contains("Do you trust the contents of this project?")
+        || screen.contains("Yes, I trust this folder")
+        || screen.contains("Trust this folder")
+        || screen.contains("Do you trust this workspace")
+    {
         Some(Dialog::Trust)
     } else if screen.contains("Permission required")
         || screen.contains("Approve command")

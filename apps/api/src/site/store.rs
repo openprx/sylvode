@@ -20,7 +20,7 @@ use crate::error::ApiError;
 const SITE_COLUMNS: &str = "id, workspace_id, project_id, slug, title, settings, status, created_at, published_at";
 
 /// A `sites` row.
-#[derive(Debug, Clone, FromQueryResult)]
+#[derive(Debug, Clone, FromQueryResult, Serialize, serde::Deserialize)]
 pub struct SiteRow {
     pub(crate) id: Uuid,
     pub(crate) workspace_id: Uuid,
@@ -828,14 +828,20 @@ pub async fn insert_binding(
     form_id: Uuid,
     projection: &Value,
 ) -> Result<Option<BindingRow>, ApiError> {
-    Ok(BindingRow::find_by_statement(statement(
+    let row = BindingRow::find_by_statement(statement(
         "INSERT INTO site_bindings (site_id, binding_key, form_id, projection) VALUES ($1, $2, $3, $4) \
          ON CONFLICT (site_id, binding_key) DO NOTHING \
          RETURNING site_id, binding_key, form_id, projection",
         vec![site_id.into(), key.into(), form_id.into(), projection.clone().into()],
     ))
     .one(db)
-    .await?)
+    .await?;
+    if row.is_some() {
+        platform::cache::global()
+            .bump_epoch(&format!("site_meta:{site_id}"))
+            .await;
+    }
+    Ok(row)
 }
 
 /// Replaces an existing binding; `None` when the site has none under this key.
@@ -846,13 +852,19 @@ pub async fn replace_binding(
     form_id: Uuid,
     projection: &Value,
 ) -> Result<Option<BindingRow>, ApiError> {
-    Ok(BindingRow::find_by_statement(statement(
+    let row = BindingRow::find_by_statement(statement(
         "UPDATE site_bindings SET form_id = $3, projection = $4 WHERE site_id = $1 AND binding_key = $2 \
          RETURNING site_id, binding_key, form_id, projection",
         vec![site_id.into(), key.into(), form_id.into(), projection.clone().into()],
     ))
     .one(db)
-    .await?)
+    .await?;
+    if row.is_some() {
+        platform::cache::global()
+            .bump_epoch(&format!("site_meta:{site_id}"))
+            .await;
+    }
+    Ok(row)
 }
 
 /// Inserts or replaces a binding on the site (used by package installation and upgrades).
@@ -863,7 +875,7 @@ pub async fn upsert_binding(
     form_id: Uuid,
     projection: &Value,
 ) -> Result<BindingRow, ApiError> {
-    BindingRow::find_by_statement(statement(
+    let row = BindingRow::find_by_statement(statement(
         "INSERT INTO site_bindings (site_id, binding_key, form_id, projection) VALUES ($1, $2, $3, $4) \
          ON CONFLICT (site_id, binding_key) DO UPDATE SET form_id = EXCLUDED.form_id, projection = EXCLUDED.projection \
          RETURNING site_id, binding_key, form_id, projection",
@@ -871,7 +883,11 @@ pub async fn upsert_binding(
     ))
     .one(db)
     .await?
-    .ok_or_else(ApiError::internal)
+    .ok_or_else(ApiError::internal)?;
+    platform::cache::global()
+        .bump_epoch(&format!("site_meta:{site_id}"))
+        .await;
+    Ok(row)
 }
 
 pub async fn delete_binding(db: &impl ConnectionTrait, site_id: Uuid, key: &str) -> Result<bool, ApiError> {
@@ -881,7 +897,13 @@ pub async fn delete_binding(db: &impl ConnectionTrait, site_id: Uuid, key: &str)
             vec![site_id.into(), key.into()],
         ))
         .await?;
-    Ok(done.rows_affected() > 0)
+    let deleted = done.rows_affected() > 0;
+    if deleted {
+        platform::cache::global()
+            .bump_epoch(&format!("site_meta:{site_id}"))
+            .await;
+    }
+    Ok(deleted)
 }
 
 #[derive(Debug, Clone, FromQueryResult, Serialize)]

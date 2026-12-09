@@ -6,11 +6,12 @@ export type { Destination };
 export type ScopeKey = string;
 export const PERSONAL_SCOPE = 'personal';
 
-/** The three default destinations: fixed, not removable. Governance is an addable shortcut. */
+/** The four default destinations: fixed, not removable. */
 export const DEFAULT_DESTINATIONS = [
 	'home',
 	'projects',
-	'flow'
+	'flow',
+	'governance'
 ] as const satisfies readonly Destination[];
 
 export interface DestinationMeta {
@@ -28,7 +29,7 @@ export const DESTINATIONS: Record<Destination, DestinationMeta> = {
 	projects: {
 		id: 'projects',
 		labelKey: 'shell.destinations.projects',
-		glyph: 'folder-kanban',
+		glyph: 'layers',
 		fixed: true
 	},
 	flow: { id: 'flow', labelKey: 'shell.destinations.flow', glyph: 'workflow', fixed: true },
@@ -36,7 +37,7 @@ export const DESTINATIONS: Record<Destination, DestinationMeta> = {
 		id: 'governance',
 		labelKey: 'shell.destinations.governance',
 		glyph: 'landmark',
-		fixed: false
+		fixed: true
 	}
 };
 
@@ -45,8 +46,8 @@ export const SETTINGS_ROOT = '/settings';
 
 /** What decides whether Flow is reachable from a scope. */
 export interface FlowAvailability {
-	/** Personal Flow capability of the signed-in user; false until known. */
-	personal: boolean;
+	/** Personal Flow capability of the signed-in user; undefined while loading, false when unavailable. */
+	personal: boolean | undefined;
 	/** Per-workspace Flow flag; undefined while unknown. */
 	workspaces: Readonly<Record<string, boolean | undefined>>;
 }
@@ -71,13 +72,13 @@ export function destinationRoot(
 		case 'home':
 			return { available: true, href: '/workspace' };
 		case 'projects':
-			return { available: true, href: personal ? '/workspace' : `/workspace/${ws}/projects` };
+			return { available: true, href: personal ? '/workspace' : `/workspace/${ws}/spaces` };
 		case 'flow':
 			if (personal)
-				return flow.personal
+				return flow.personal !== false
 					? { available: true, href: '/flow' }
 					: { available: false, reasonKey: 'shell.destinations.flowUnavailablePersonal' };
-			return flow.workspaces[scope] === true
+			return flow.workspaces[scope] !== false
 				? { available: true, href: `/workspace/${ws}/flow` }
 				: { available: false, reasonKey: 'shell.destinations.flowUnavailableWorkspace' };
 		case 'governance':

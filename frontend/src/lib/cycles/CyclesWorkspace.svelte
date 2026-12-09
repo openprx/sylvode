@@ -7,11 +7,11 @@
 	import { resolve } from '$app/paths';
 	import { locale, t } from 'svelte-i18n';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import Plus from '@lucide/svelte/icons/plus';
 	import { sprintsApi, type Sprint } from '#lib/api/sprints.js';
 	import { workspacesApi, type WorkspaceMember } from '#lib/api/workspaces.js';
 	import { workflowsApi, type WorkflowStateDef } from '#lib/api/workflows.js';
 	import { canManageSprints } from '#lib/sprints/rules.js';
-	import { sprintProgressOf } from '#lib/sprints/issue-pages.js';
 	import { authStore } from '#lib/stores/auth.js';
 	import { toast } from '#lib/stores/toast.js';
 	import PageHeader from '#lib/ui/page-header/PageHeader.svelte';
@@ -154,7 +154,7 @@
 	}
 </script>
 
-<div class="cycles-page">
+<div class="mx-auto max-w-7xl pb-6">
 	{#if loading}
 		<PageHeader title={$t('cyclePage.title')} loading />
 		<div class="grid gap-3 p-4">
@@ -176,105 +176,110 @@
 			}}
 		/>
 	{:else}
-		<div class="workspace">
-			<aside class="rail">
-				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-					<h2 class="font-semibold">{$t('cyclePage.title')}</h2>
-					<Button size="sm" onclick={() => (editor = { mode: 'create' })}
-						>{$t('cyclePage.create')}</Button
-					>
+		<div class="detail min-w-0 space-y-4">
+			<PageHeader flush title={$t('cyclePage.title')}>
+				<Button variant="secondary" onclick={() => (editor = { mode: 'create' })}>
+					<Plus class="h-4 w-4" aria-hidden={true} />
+					{$t('cyclePage.create')}
+				</Button>
+			</PageHeader>
+
+			<div
+				class="flex flex-wrap items-start justify-between gap-3 rounded-card border border-line bg-raised p-4"
+			>
+				<div class="flex min-w-0 flex-wrap items-center gap-3">
+					<div class="flex items-center gap-2">
+						<label class="text-meta font-medium text-fg-muted" for="cycle-switcher">
+							{$t('uxWork.cycles.currentCycle')}
+						</label>
+						<select
+							id="cycle-switcher"
+							aria-label={$t('uxWork.cycles.switcherLabel')}
+							value={cycle.id}
+							onchange={(e) => select(e.currentTarget.value)}
+							class="h-8 max-w-xs rounded-control border border-input bg-field px-3 text-support font-semibold text-fg"
+						>
+							{#each groups as group (group.key)}
+								{#if group.cycles.length}
+									<optgroup label={$t('cyclePage.' + group.key)}>
+										{#each group.cycles as s (s.id)}
+											<option value={s.id}>{s.name}</option>
+										{/each}
+									</optgroup>
+								{/if}
+							{/each}
+						</select>
+					</div>
+					<span class="badge" data-status={cycle.status}>
+						{$t('cycles.status.' + cycle.status)}
+					</span>
+					<span class="text-meta text-fg-muted">{range(cycle, $locale)}</span>
 				</div>
-				<div class="rail-groups">
-					{#each groups as group (group.key)}
-						{#if group.cycles.length}<section>
-								<h3 class="mb-1 text-sm font-medium text-fg-muted">
-									{$t('cyclePage.' + group.key)}
-								</h3>
-								{#each group.cycles as s (s.id)}
-									{@const progress = sprintProgressOf(s)}
-									<a
-										class="rail-row"
-										aria-current={s.id === cycle.id ? 'page' : undefined}
-										href={resolve(cycleRoute(s.id), params)}
-										data-sveltekit-reset="false"
-									>
-										<span class="truncate font-medium" title={s.name}>{s.name}</span><span
-											class="text-xs text-fg-muted">{range(s, $locale)}</span
-										>
-										<progress
-											max="100"
-											value={progress.percent}
-											aria-label={$t('cycles.progressLabel', {
-												values: { done: progress.done, total: progress.total }
-											})}
-										></progress>
-									</a>
-								{/each}
-							</section>{/if}
-					{/each}
-				</div>
-			</aside>
-			<div class="detail min-w-0 px-4 pb-6">
-				<PageHeader flush title={cycle.name} description={range(cycle, $locale)}>
-					<span class="badge" data-status={cycle.status}>{$t('cycles.status.' + cycle.status)}</span
-					>
+
+				<div class="flex flex-wrap items-start gap-2">
 					<Button
 						variant="primary"
+						size="md"
 						disabled={(isOpen(cycle) && !canManage) || busy}
 						disabledReason={isOpen(cycle) && !canManage ? denied : undefined}
 						onclick={() => primary(cycle)}
-						>{$t(
+					>
+						{$t(
 							cycle.status === 'active'
 								? 'cyclePage.complete'
 								: cycle.status === 'planned'
 									? 'cycles.startSprint'
 									: 'cyclePage.replan'
-						)}</Button
-					>
-					<span bind:this={anchor}
-						><IconButton
+						)}
+					</Button>
+					<span bind:this={anchor}>
+						<IconButton
 							icon={Ellipsis}
 							label={$t('ui.pageHeader.more')}
 							aria-expanded={menu}
 							aria-haspopup="menu"
 							onclick={() => (menu = !menu)}
-						/></span
-					>
-				</PageHeader>
-				<Menu
-					open={menu}
-					{anchor}
-					label={$t('ui.pageHeader.more')}
-					onclose={() => (menu = false)}
-					placement="bottom-end"
-				>
-					<MenuItem onselect={() => (editor = { mode: 'edit', source: cycle })}
-						>{$t('cyclePage.edit')}</MenuItem
-					>
-					{#if isOpen(cycle)}<MenuItem
-							disabled={!canManage || busy}
-							onselect={() => (ending = { sprint: cycle, status: 'cancelled' })}
-							>{$t('cycles.cancelSprint')}{#if !canManage}
-								· {denied}{/if}</MenuItem
-						>{/if}
-					{#if cycle.status === 'planned'}<MenuItem
-							destructive
-							disabled={!canManage || busy}
-							onselect={() => remove(cycle)}
-							>{$t('common.delete')}{#if !canManage}
-								· {denied}{/if}</MenuItem
-						>{/if}
-				</Menu>
-				{#key cycle.id + cycle.status + cycle.updated_at}<CycleDetail
-						{cycle}
-						{sprints}
-						{workspace}
-						{workflow}
-						{people}
-						onchange={refresh}
-						onselect={select}
-					/>{/key}
+						/>
+					</span>
+				</div>
 			</div>
+
+			<Menu
+				open={menu}
+				{anchor}
+				label={$t('ui.pageHeader.more')}
+				onclose={() => (menu = false)}
+				placement="bottom-end"
+			>
+				<MenuItem onselect={() => (editor = { mode: 'edit', source: cycle })}
+					>{$t('cyclePage.edit')}</MenuItem
+				>
+				{#if isOpen(cycle)}<MenuItem
+						disabled={!canManage || busy}
+						onselect={() => (ending = { sprint: cycle, status: 'cancelled' })}
+						>{$t('cycles.cancelSprint')}{#if !canManage}
+							· {denied}{/if}</MenuItem
+					>{/if}
+				{#if cycle.status === 'planned'}<MenuItem
+						destructive
+						disabled={!canManage || busy}
+						onselect={() => remove(cycle)}
+						>{$t('common.delete')}{#if !canManage}
+							· {denied}{/if}</MenuItem
+					>{/if}
+			</Menu>
+
+			{#key cycle.id + cycle.status + cycle.updated_at}
+				<CycleDetail
+					{cycle}
+					{sprints}
+					{workspace}
+					{workflow}
+					{people}
+					onchange={refresh}
+					onselect={select}
+				/>
+			{/key}
 		</div>
 	{/if}
 </div>
@@ -295,37 +300,6 @@
 	/>{/if}
 
 <style>
-	.workspace {
-		display: grid;
-		grid-template-columns: clamp(12rem, 22%, 18rem) minmax(0, 1fr);
-		min-height: 100%;
-	}
-	.rail {
-		padding: var(--rf-space-4);
-		background: var(--rf-rail);
-		border-right: 1px solid var(--rf-line);
-	}
-	.rail-groups {
-		display: grid;
-		gap: var(--rf-space-4);
-		max-height: 76vh;
-		overflow: auto;
-	}
-	.rail-row {
-		display: grid;
-		gap: var(--rf-space-1);
-		padding: var(--rf-space-3);
-		border-radius: var(--rf-radius-sm);
-	}
-	.rail-row:hover,
-	.rail-row[aria-current='page'] {
-		background: var(--rf-selected);
-	}
-	progress {
-		width: 100%;
-		height: 3px;
-		accent-color: var(--rf-chart-1);
-	}
 	.badge {
 		border-radius: var(--rf-radius-sm);
 		background: var(--rf-surface);
@@ -338,32 +312,5 @@
 	}
 	.badge[data-status='completed'] {
 		background: var(--rf-success-bg);
-	}
-	@media (max-width: 767px) {
-		.detail :global(.ui-page-header) {
-			flex-wrap: wrap;
-			height: auto;
-			padding-block: var(--rf-space-4);
-			gap: var(--rf-space-3);
-		}
-		.detail :global(.ui-page-header .lead) {
-			flex-basis: 100%;
-		}
-		.detail :global(.ui-page-header .actions) {
-			flex-wrap: wrap;
-		}
-
-		.workspace {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		.rail {
-			border: 0;
-			border-bottom: 1px solid var(--rf-line);
-		}
-		.rail-groups {
-			grid-auto-flow: column;
-			grid-auto-columns: minmax(10rem, 1fr);
-			max-height: 13rem;
-		}
 	}
 </style>

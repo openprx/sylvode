@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { withBase } from "../../lib/base";
+import { useAppNavigate, withBase } from "../../lib/base";
 import { createCountdown } from "../../lib/countdown";
 import { waitSeconds } from "../../lib/errors";
 import { writeValue } from "../../lib/fields/commerce";
@@ -22,6 +22,7 @@ interface FormFieldDef extends SiteField {
 }
 
 interface Sent {
+  id?: string | undefined;
   rows: { key: string; label: string; type: string; value: unknown }[];
 }
 
@@ -47,6 +48,7 @@ export function focusFirstInvalid(form: HTMLFormElement | undefined, keys: strin
 export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Element {
   const runtime = useRuntime();
   const site = useSite();
+  const navigate = useAppNavigate();
   const idPrefix = `lf${++formCounter}`;
   const sourceName = () =>
     typeof props.props.data === "string" ? props.props.data.replace(/^\$data\./, "") : "";
@@ -77,16 +79,26 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
     );
   });
 
-  // Update mode starts from the stored record the action points at.
+  // Update mode starts from the stored record; create mode honours optional layout `defaults`.
   const stored = createMemo<Record<string, unknown>>(() => {
     const a = action();
-    if (a?.kind !== "submit" || a.mode !== "update") return {};
-    const id = resolveValue(a.record, runtime.scope());
-    for (const value of Object.values(runtime.data())) {
-      const row = value as { id?: unknown; values?: Record<string, unknown> } | undefined;
-      if (row && row.id === id && row.values) return row.values;
+    if (a?.kind === "submit" && a.mode === "update") {
+      const id = resolveValue(a.record, runtime.scope());
+      for (const value of Object.values(runtime.data())) {
+        const row = value as { id?: unknown; values?: Record<string, unknown> } | undefined;
+        if (row && row.id === id && row.values) return row.values;
+      }
+      return {};
     }
-    return {};
+    const rawDefaults = props.props.defaults;
+    if (!rawDefaults || typeof rawDefaults !== "object" || Array.isArray(rawDefaults)) return {};
+    const scope = runtime.scope();
+    const resolved: Record<string, unknown> = {};
+    for (const [k, expr] of Object.entries(rawDefaults as Record<string, unknown>)) {
+      const val = resolveValue(expr, scope);
+      if (val !== undefined && val !== null) resolved[k] = val;
+    }
+    return resolved;
   });
 
   const [edits, setEdits] = createSignal<Record<string, unknown>>({});
@@ -153,10 +165,35 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
     };
     const ok = await runtime.run(submitName(), values);
     if (ok) {
+      const outcome = runtime.outcome(submitName());
+      const created =
+        outcome?.output && typeof outcome.output === "object"
+          ? (outcome.output as {
+              id?: unknown;
+              values?: Record<string, unknown>;
+              capabilities?: { payment_fields?: unknown[] };
+            })
+          : undefined;
+      const createdId = typeof created?.id === "string" && created.id ? created.id : undefined;
       setEdits(() => ({}));
       setChecked(false);
       if (mode() === "create") {
-        setSent(() => snapshot);
+        const hasPayment =
+          (Array.isArray(created?.capabilities?.payment_fields) &&
+            created.capabilities.payment_fields.length > 0) ||
+          Object.values(created?.values ?? {}).some(
+            (v) => v !== null && typeof v === "object" && "intent_id" in v && "status" in v,
+          ) ||
+          (site
+            .manifest()
+            ?.bindings.find((b) => b.key === bindingKey())
+            ?.visitor.read_fields.includes("payment") ??
+            false);
+        if (createdId && canViewMine() && (hasPayment || props.props.open_created === true)) {
+          navigate(`/records/${encodeURIComponent(bindingKey())}/${encodeURIComponent(createdId)}`);
+          return;
+        }
+        setSent(() => ({ ...snapshot, id: createdId }));
         requestAnimationFrame(() => resultHeading?.focus());
       }
       return;
@@ -218,6 +255,16 @@ export function LayoutForm(props: { props: Record<string, unknown> }): JSX.Eleme
               </For>
             </dl>
             <div class="flex flex-wrap items-center gap-3">
+              <Show when={result().id && canViewMine()}>
+                <a
+                  class="inline-flex h-[var(--rf-control-height-sm)] items-center justify-center rounded-button bg-primary px-4 text-small font-medium text-on-primary no-underline transition-opacity hover:opacity-90"
+                  href={withBase(
+                    `/records/${encodeURIComponent(bindingKey())}/${encodeURIComponent(result().id ?? "")}`,
+                  )}
+                >
+                  {site.t("record.viewCreated")}
+                </a>
+              </Show>
               <Show when={canViewMine()}>
                 <a
                   class="text-primary underline underline-offset-2"

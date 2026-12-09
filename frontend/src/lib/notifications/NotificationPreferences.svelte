@@ -26,20 +26,31 @@
 		form: { emailNotification: false, dailyDigest: false, mentionOnly: false }
 	});
 	let loadFailed = $state(false);
+	let loadError = $state('');
+	let reloading = $state(false);
 	let saving = $state(false);
 
 	const emailState = $derived(emailSwitchState(view));
 	const digestState = $derived(digestSwitchState(view));
 	const language = $derived($t(languageOf($locale) === 'zh' ? 'settings.zh' : 'settings.en'));
 
-	onMount(async () => {
+	async function loadPreferences() {
+		reloading = true;
+		loadError = '';
 		const response = await authApi.getPreferences();
+		reloading = false;
 		if (response.code === 0 && response.data?.notification_prefs) {
 			view = fromAnswer(response.data);
+			loadFailed = false;
 		} else {
 			loadFailed = true;
-			toast.error(describeResult(response));
+			loadError = describeResult(response);
+			toast.error(loadError);
 		}
+	}
+
+	onMount(() => {
+		void loadPreferences();
 	});
 
 	async function save() {
@@ -58,6 +69,17 @@
 
 <Card>
 	<h2 class="text-subhead font-semibold text-fg">{$t('notificationPrefs.title')}</h2>
+	{#if loadFailed}
+		<div
+			class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-control border border-danger bg-danger-soft px-3 py-2 text-support text-danger"
+			role="alert"
+		>
+			<span>{loadError || $t('notificationPrefs.loadFailed')}</span>
+			<Button variant="secondary" size="sm" loading={reloading} onclick={loadPreferences}>
+				{$t('common.retry')}
+			</Button>
+		</div>
+	{/if}
 	{#if !view.emailAvailable}
 		<p class="mt-2 text-support text-fg-muted" data-testid="email-unavailable">
 			{$t('notificationPrefs.emailUnavailable')}
@@ -101,7 +123,7 @@
 		{$t('notificationPrefs.languageNote', { values: { language } })}
 	</p>
 	<div class="mt-4 flex justify-end">
-		<Button variant="primary" loading={saving} disabled={loadFailed} onclick={save}
+		<Button variant="secondary" loading={saving} disabled={loadFailed} onclick={save}
 			>{$t('notificationPrefs.save')}</Button
 		>
 	</div>

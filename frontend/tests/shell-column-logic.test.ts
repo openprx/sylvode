@@ -36,6 +36,13 @@ import {
 	shouldRefreshProjects,
 	workspaceChoiceRows
 } from '../src/lib/shell/column/lists';
+import { buildSpaceTree } from '../src/lib/spaces/tree';
+import type { MountResponse, SpaceResponse } from '../src/lib/api/spaces';
+import {
+	buildRootMountRows,
+	buildSpaceBranch,
+	spaceAncestryIds
+} from '../src/lib/shell/column/spaces-nav';
 import { appsCountOf } from '../src/lib/shell/column/apps-count';
 
 const suite = new Suite('shell-column-logic');
@@ -137,7 +144,7 @@ suite.check('tree rows: collapsed project is one row; expansion lists children w
 	const open = flattenTree(tree, new Set(['p1']), { workspaceId: W });
 	assertDeepEqual(
 		open.map((r) => r.attrs?.['data-tree-kind']),
-		['project', 'overview', 'issues', 'board', 'cycles', 'forms', 'sites'],
+		['project', 'overview', 'issues', 'board', 'cycles', 'forms', 'apps', 'sites'],
 		'kinds in order'
 	);
 	assert(
@@ -197,12 +204,12 @@ suite.check('tree rows: custom_form project selects Forms, not the project row, 
 	);
 });
 
-suite.check('tree rows: visibility of Apps and Settings follows the viewer', () => {
+suite.check('tree rows: Apps is always visible; Settings is admin only', () => {
 	const kinds = (admin: boolean, apps: number | null) =>
 		flattenTree(treeOf(project, { isWorkspaceAdmin: admin, appsCount: apps }), new Set(['p1']), {
 			workspaceId: W
 		}).map((r) => r.attrs?.['data-tree-kind']);
-	assert(!kinds(false, 0).includes('apps'), 'member, no apps');
+	assert(kinds(false, 0).includes('apps'), 'member sees Apps even with zero legacy count');
 	assert(kinds(false, 2).includes('apps'), 'member, apps exist');
 	assert(!kinds(false, 2).includes('settings'), 'member never sees Settings');
 	assert(kinds(true, 0).includes('apps') && kinds(true, 0).includes('settings'), 'admin sees both');
@@ -284,15 +291,25 @@ suite.check('scope change: where each destination goes', () => {
 		scope: string,
 		extra: Partial<Parameters<typeof scopeChangeTarget>[0]> = {}
 	) => scopeChangeTarget({ ctx: ctx(path), scope, flow: flowOn, ...extra });
+	assertEqual(go('/workspace/w0/projects', 'w1'), '/workspace/w1/spaces', 'spaces to workspace');
 	assertEqual(
-		go('/workspace/w0/projects', 'w1'),
-		'/workspace/w1/projects',
-		'projects to workspace'
+		go('/workspace/w0/spaces', 'w1'),
+		'/workspace/w1/spaces',
+		'spaces route to workspace'
 	);
 	assertEqual(go('/workspace/w0/projects', 'personal'), '/workspace', 'projects to personal');
 	assertEqual(go('/flow', 'w1'), '/workspace/w1/flow', 'flow to workspace');
 	assertEqual(go('/workspace/w1/flow', 'personal'), '/flow', 'flow to personal');
-	assertEqual(go('/flow', 'w2'), null, 'flow off in the target: stay');
+	assertEqual(
+		go('/flow', 'w2'),
+		'/workspace/w2/flow',
+		'flow unknown in target workspace navigates optimistically'
+	);
+	assertEqual(
+		go('/flow', 'w2', { flow: { personal: true, workspaces: { w2: false } } }),
+		null,
+		'flow explicitly off in target: stay'
+	);
 	assertEqual(go('/workspace/w0', 'w1'), '/workspace/w1', 'home with another workspace id');
 	assertEqual(go('/workspace/w0', 'personal'), '/workspace', 'home to personal');
 	assertEqual(go('/inbox', 'w1'), null, 'home without a workspace id stays');
@@ -351,8 +368,8 @@ suite.check(
 		);
 		assertEqual(
 			workspaceChoiceRows([{ id: 'w1', name: 'N' }])[0].href,
-			'/workspace/w1/projects',
-			'choice row goes to the workspace projects'
+			'/workspace/w1/spaces',
+			'choice row goes to the workspace spaces'
 		);
 		const never = () => false;
 		assertEqual(
@@ -413,6 +430,11 @@ suite.check('flow list: private, workspace, off, unknown and personal-unavailabl
 		'member: no link'
 	);
 	assertEqual(list(W, { personal: false, workspaces: {} }).loading, true, 'flag unknown');
+	assertEqual(
+		list('personal', { personal: undefined, workspaces: {} }).loading,
+		true,
+		'personal unknown is loading, not unavailable'
+	);
 	assertDeepEqual(
 		list('personal', flowOff).notice,
 		{ kind: 'unavailable-personal' },
@@ -441,6 +463,133 @@ suite.check('governance rows: admins get config and audit logs', () => {
 		'config beats centre'
 	);
 });
+
+suite.check(
+	'spaces nav: mount-driven branches show only enabled mounts in order, nested children, and root mounts',
+	() => {
+		const ROOT = '00000000-0000-4000-8000-000000000001';
+		const HQ = '00000000-0000-4000-8000-000000000010';
+		const STORE = '00000000-0000-4000-8000-000000000020';
+		const mkSpace = (
+			over: Partial<SpaceResponse> & Pick<SpaceResponse, 'id' | 'name' | 'slug'>
+		): SpaceResponse => ({
+			workspace_id: W,
+			parent_id: ROOT,
+			path: [ROOT, over.id],
+			depth: 1,
+			node_kind: 'space',
+			icon: 'folder',
+			inherit_acl: true,
+			is_system_root: false,
+			region_code: 'global',
+			default_locale: null,
+			position: 0,
+			properties: {},
+			created_at: '2026-12-01T00:00:00Z',
+			updated_at: '2026-12-01T00:00:00Z',
+			archived_at: null,
+			...over
+		});
+		const mkMount = (
+			over: Partial<MountResponse> & Pick<MountResponse, 'id' | 'space_id' | 'module_kind'>
+		): MountResponse => ({
+			workspace_id: W,
+			target_id: null,
+			mount_mode: 'owned',
+			position: 0,
+			enabled: true,
+			regions: ['global'],
+			locales: [],
+			config: {},
+			created_at: '2026-12-01T00:00:00Z',
+			updated_at: '2026-12-01T00:00:00Z',
+			...over
+		});
+		const tree = buildSpaceTree(
+			[
+				mkSpace({
+					id: ROOT,
+					name: 'Root',
+					slug: '_root',
+					parent_id: null,
+					path: [ROOT],
+					depth: 0,
+					node_kind: 'workspace_root',
+					is_system_root: true
+				}),
+				mkSpace({ id: HQ, name: 'HQ', slug: 'hq', icon: 'building-2', position: 0 }),
+				mkSpace({
+					id: STORE,
+					name: 'Flagship',
+					slug: 'flagship',
+					parent_id: HQ,
+					path: [ROOT, HQ, STORE],
+					depth: 2,
+					node_kind: 'store',
+					icon: 'store',
+					position: 0
+				})
+			],
+			[
+				mkMount({ id: 'm-root-flow', space_id: ROOT, module_kind: 'flow', position: 0 }),
+				mkMount({
+					id: 'm-root-off',
+					space_id: ROOT,
+					module_kind: 'alerts',
+					position: 1,
+					enabled: false
+				}),
+				mkMount({ id: 'm-hq-forms', space_id: HQ, module_kind: 'forms', position: 1 }),
+				mkMount({ id: 'm-hq-issues', space_id: HQ, module_kind: 'work_items', position: 0 }),
+				mkMount({
+					id: 'm-hq-board-off',
+					space_id: HQ,
+					module_kind: 'board',
+					position: 2,
+					enabled: false
+				}),
+				mkMount({ id: 'm-store-site', space_id: STORE, module_kind: 'site', position: 0 })
+			]
+		);
+		const reader = {
+			formsOf: (pid: string) =>
+				pid === HQ
+					? { status: 'ready' as const, items: [{ id: 'f1', name: 'Orders' }], total: 1 }
+					: { status: 'idle' as const, items: [], total: null },
+			appsOf: () => null
+		};
+		const navInput = {
+			workspaceId: W,
+			expanded: new Set([HQ, STORE, `forms:${HQ}`]),
+			currentSpaceId: STORE,
+			data: reader,
+			tr
+		};
+		const rootView = buildRootMountRows(tree.systemRoot, tree.rootMounts, navInput);
+		assertDeepEqual(
+			rootView.rows.map((r) => r.attrs?.['data-mount-kind']),
+			['flow'],
+			'disabled root mount excluded'
+		);
+		const branch = buildSpaceBranch(tree.roots[0], navInput);
+		assertEqual(branch.current, true, 'nested descendant marks branch current');
+		assertDeepEqual(
+			branch.rows.map((r) => [r.attrs?.['data-tree-kind'], r.level]),
+			[
+				['project', 0],
+				['issues', 1],
+				['forms', 1],
+				['form', 2],
+				['project', 1],
+				['sites', 2],
+				['space-manage', 2],
+				['space-manage', 1]
+			],
+			'ordered enabled mounts, nested form, child space, and manage links; disabled board omitted'
+		);
+		assertDeepEqual(spaceAncestryIds(STORE, tree.byId), [HQ, STORE], 'ancestry skips system root');
+	}
+);
 
 suite.check(
 	'apps count: ready counts project.view items, off and denied are zero, loading is unknown',

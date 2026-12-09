@@ -6,7 +6,22 @@
 mod batch;
 mod redemption;
 mod sprints;
+mod stage2;
+mod stage3;
+mod stage4;
 pub(crate) use redemption::Redemption;
+pub use stage2::{
+    ClaimedPluginJobRow, LockedPaymentIntent, claim_due_plugin_jobs, lock_installation_in_workspace,
+    lock_payment_intent_for_settlement,
+};
+pub use stage3::{
+    LockedAiTaskRow, LockedDraftRow, LockedFormRecordRow, lock_ai_task_in_workspace, lock_draft_in_workspace,
+    lock_form_record_in_workspace,
+};
+pub use stage4::{
+    ConsumedSsoAuthState, LockedSsoProviderRow, LockedUserRow, consume_sso_auth_state, lock_sso_provider_in_workspace,
+    lock_user_for_revocation,
+};
 mod writer;
 pub(crate) use batch::{IndexPublication, WorkspaceFences, begin_index_import};
 pub use writer::WriteCredential;
@@ -438,6 +453,47 @@ impl<L: Before<P>> Locks<L> {
         }
         Ok(self.next())
     }
+
+    /// Lock `sv_spaces` rows in ascending UUID order (`ORDER BY id FOR UPDATE`) so cross-space
+    /// moves, mounts, and links acquire locks deterministically without deadlocking.
+    pub async fn spaces(self, ids: &[Uuid]) -> Result<Locks<P>, ApiError> {
+        self.spaces_with_backing_project(ids, None).await
+    }
+
+    /// Lock an optional backing `projects` row (`FOR UPDATE`, if present) followed by `sv_spaces`
+    /// rows in ascending UUID order (`ORDER BY id FOR UPDATE`), preserving the `P` lock order
+    /// (`projects` before `sv_spaces`) when syncing a renamed space to its backing project.
+    pub async fn spaces_with_backing_project(
+        self,
+        space_ids: &[Uuid],
+        backing_project_id: Option<Uuid>,
+    ) -> Result<Locks<P>, ApiError> {
+        if let Some(pid) = backing_project_id {
+            self.tx
+                .query_one(sql(
+                    "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND is_backing_space=true FOR UPDATE",
+                    vec![self.workspace.into(), pid.into()],
+                ))
+                .await?;
+        }
+        if !space_ids.is_empty() {
+            let mut ids = space_ids.to_vec();
+            ids.sort_unstable();
+            ids.dedup();
+            let count = ids.len();
+            let rows = self
+                .tx
+                .query_all(sql(
+                    "SELECT id FROM sv_spaces WHERE workspace_id=$1 AND id=ANY($2) ORDER BY id FOR UPDATE",
+                    vec![self.workspace.into(), ids.into()],
+                ))
+                .await?;
+            if rows.len() != count {
+                return Err(ApiError::not_found("space not found"));
+            }
+        }
+        Ok(self.next())
+    }
 }
 
 impl<L: Before<S>> Locks<L> {
@@ -489,6 +545,24 @@ impl ProjectTeardown {
     }
 }
 
+/// Transaction holding the Flow epoch, connected `bot_runners` at S, backing `projects` at P,
+/// and `sv_spaces` subtree locks in ascending order for space subtree teardown.
+pub struct SpacesTeardown {
+    locks: Locks<P>,
+}
+
+impl SpacesTeardown {
+    pub const fn tx(&self) -> &DatabaseTransaction {
+        self.locks.tx()
+    }
+    pub fn fence(&self) -> Result<AuthorityFence<'_>, ApiError> {
+        self.locks.fence()
+    }
+    pub async fn commit(self) -> Result<(), ApiError> {
+        self.locks.commit().await
+    }
+}
+
 impl<L: Before<S>> Locks<L> {
     pub async fn project_teardown(self, project: Uuid) -> Result<ProjectTeardown, ApiError> {
         self.fence()?;
@@ -505,6 +579,63 @@ impl<L: Before<S>> Locks<L> {
             .collect::<Result<Vec<Uuid>, _>>()?;
         let locks = self.runners(&ids).await?.projects(&[project], ProjMode::Update).await?;
         Ok(ProjectTeardown { locks, project })
+    }
+
+    /// Acquire teardown locks for a space subtree and all of its backing projects in strict
+    /// lock order: Flow epoch + `bot_runners` at S, then backing `projects` (`ORDER BY id FOR UPDATE`)
+    /// at P, then `sv_spaces` (`ORDER BY id FOR UPDATE`).
+    pub async fn spaces_teardown(
+        self,
+        space_ids: &[Uuid],
+        backing_project_ids: &[Uuid],
+    ) -> Result<SpacesTeardown, ApiError>
+    where
+        L: Before<P>,
+    {
+        self.fence()?;
+        let mut proj_ids = backing_project_ids.to_vec();
+        proj_ids.sort_unstable();
+        proj_ids.dedup();
+
+        let locks = if proj_ids.is_empty() {
+            self.spaces(space_ids).await?
+        } else {
+            let bot_rows = self
+                .tx
+                .query_all(sql(
+                    "SELECT DISTINCT bot_id FROM project_bot_connections WHERE project_id=ANY($1) ORDER BY bot_id",
+                    vec![proj_ids.clone().into()],
+                ))
+                .await?;
+            let bot_ids = bot_rows
+                .iter()
+                .map(|row| row.try_get("", "bot_id"))
+                .collect::<Result<Vec<Uuid>, _>>()?;
+            let locks = self
+                .runners(&bot_ids)
+                .await?
+                .projects(&proj_ids, ProjMode::Update)
+                .await?;
+            if !space_ids.is_empty() {
+                let mut sp_ids = space_ids.to_vec();
+                sp_ids.sort_unstable();
+                sp_ids.dedup();
+                let count = sp_ids.len();
+                let rows = locks
+                    .tx
+                    .query_all(sql(
+                        "SELECT id FROM sv_spaces WHERE workspace_id=$1 AND id=ANY($2) ORDER BY id FOR UPDATE",
+                        vec![locks.workspace.into(), sp_ids.into()],
+                    ))
+                    .await?;
+                if rows.len() != count {
+                    return Err(ApiError::not_found("space not found"));
+                }
+            }
+            locks
+        };
+
+        Ok(SpacesTeardown { locks })
     }
 }
 

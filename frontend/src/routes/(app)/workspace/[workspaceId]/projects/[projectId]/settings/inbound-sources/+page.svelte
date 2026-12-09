@@ -2,7 +2,7 @@
 
 <script lang="ts">
 	import { page } from '$app/state';
-	import SourcesSection from '#lib/project/inbound/SourcesSection.svelte';
+	import AlertsHub from '#lib/project/inbound/AlertsHub.svelte';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
 
 	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
@@ -10,5 +10,5 @@
 </script>
 
 {#key projectId}
-	<SourcesSection {workspaceId} {projectId} />
+	<AlertsHub {workspaceId} {projectId} activeTab="sources" />
 {/key}

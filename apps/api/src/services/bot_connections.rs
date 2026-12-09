@@ -1602,8 +1602,15 @@ struct BotId {
 
 /// Release connected bots, returning the last advanced epoch for post-commit settlement.
 pub async fn release_for_project(locks: &crate::locks::ProjectTeardown) -> Result<Option<(Uuid, i64)>, ApiError> {
-    let project_id = locks.project();
-    let tx = locks.tx();
+    release_for_project_locked(&locks.fence()?, locks.project()).await
+}
+
+/// Release connected bots for a project whose runners and project row are already locked under `fence`.
+pub async fn release_for_project_locked(
+    fence: &crate::locks::AuthorityFence<'_>,
+    project_id: Uuid,
+) -> Result<Option<(Uuid, i64)>, ApiError> {
+    let tx = fence.tx();
     let bots = BotId::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
         "SELECT bot_id FROM project_bot_connections WHERE project_id = $1 ORDER BY bot_id",
@@ -1614,7 +1621,7 @@ pub async fn release_for_project(locks: &crate::locks::ProjectTeardown) -> Resul
     let mut settled = None;
     for BotId { bot_id } in bots {
         let locked = load_locked(tx, project_id, bot_id).await?;
-        let removal = remove_locked(&locks.fence()?, project_id, &locked, None).await?;
+        let removal = remove_locked(fence, project_id, &locked, None).await?;
         if let Some(epoch) = removal.epoch {
             settled = Some((removal.workspace_id, epoch));
         }

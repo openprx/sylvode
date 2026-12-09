@@ -1,3 +1,4 @@
+import { formatSiteDecimalAmount, formatSiteMoney } from "../currency";
 import type { ListQuery, SiteField, SiteRecord } from "../site/types";
 
 export function object(value: unknown): Record<string, unknown> {
@@ -36,15 +37,34 @@ export function scalar(value: unknown): unknown {
   return obj.decimal ?? obj.value ?? value;
 }
 
-export function fieldText(type: string, value: unknown): string {
+export function fieldText(type: string, value: unknown, locale = "en"): string {
   if (Array.isArray(value))
     return value
-      .map((v) => fieldText(type, v))
+      .map((v) => fieldText(type, v, locale))
       .filter(Boolean)
       .join(", ");
   const obj = object(value);
-  if (typeof obj.decimal === "string" && (type === "amount" || typeof obj.currency === "string"))
-    return [obj.decimal, obj.currency].filter(Boolean).join(" ");
+  const currency = typeof obj.currency === "string" ? obj.currency.trim().toUpperCase() : "";
+  if (
+    typeof obj.minor === "number" &&
+    Number.isFinite(obj.minor) &&
+    (type === "amount" || Boolean(currency))
+  ) {
+    return formatSiteMoney(obj.minor, currency, locale);
+  }
+  if (
+    typeof obj.amount_minor === "number" &&
+    Number.isFinite(obj.amount_minor) &&
+    (type === "amount" || Boolean(currency))
+  ) {
+    return formatSiteMoney(obj.amount_minor, currency, locale);
+  }
+  if (
+    (typeof obj.decimal === "string" || typeof obj.decimal === "number") &&
+    (type === "amount" || Boolean(currency))
+  ) {
+    return formatSiteDecimalAmount(obj.decimal, currency, locale);
+  }
   if (type === "address" && typeof value === "object")
     return ["recipient", "phone", "line1", "line2", "city", "region", "postcode", "country"]
       .map((part) => obj[part])
@@ -55,7 +75,7 @@ export function fieldText(type: string, value: unknown): string {
   if (type === "owner") return String(obj.id ?? "");
   if (type === "payment") return String(obj.status ?? "");
   if (type === "image") return String(obj.name ?? "");
-  if (type === "reverse") return fieldText("relation", obj.items ?? []);
+  if (type === "reverse") return fieldText("relation", obj.items ?? [], locale);
   const raw = scalar(value);
   return typeof raw === "object" ? "" : String(raw ?? "");
 }

@@ -83,13 +83,15 @@
 				{/each}
 			</div>
 
-			<label class="rounded-control border border-line px-3 py-2 text-support text-fg">
+			<label
+				class="rounded-control border border-line px-3 py-2 text-support text-fg lg:col-span-2"
+			>
 				<span class="block text-meta font-medium text-fg-muted">{$t('forms.recordScope')}</span>
 
 				<select
 					value={s.memberRecordScopeDraft}
 					onchange={(event) => setMemberRecordScope(selectValue(event) as FormRecordScope)}
-					class="mt-2 w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+					class="mt-2 w-full max-w-xs rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 				>
 					<option value="all">{$t('forms.recordScopeAll')}</option>
 					<option value="owned">{$t('forms.recordScopeOwned')}</option>
@@ -296,7 +298,11 @@
 		{#if s.formPermissions}
 			<div class="mt-3 rounded-control bg-nav px-3 py-2 text-meta text-fg-muted">
 				{$t('forms.currentEffectiveRole', {
-					values: { role: s.formPermissions.effective.role }
+					values: {
+						role: ['owner', 'admin', 'member', 'user'].includes(s.formPermissions.effective.role)
+							? $t(`roles.${s.formPermissions.effective.role}`)
+							: s.formPermissions.effective.role
+					}
 				})} · {formPermissionActions
 					.filter((action) => s.formPermissions?.effective.actions[action])
 					.map(permissionActionLabel)

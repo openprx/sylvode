@@ -392,6 +392,38 @@ pub fn agy_headless_argv(
     Ok(argv)
 }
 
+/// The argument vector of a generic preset or custom CLI in a tmux session, `program` first.
+///
+/// # Errors
+///
+/// [`LaunchError`] for a path that is not UTF-8 or an empty `launch_command`.
+pub fn generic_session_argv(program: &Path, launch_command: &[String]) -> Result<Vec<String>, LaunchError> {
+    let Some((_, rest)) = launch_command.split_first() else {
+        return Err(LaunchError::Unsafe("the launch command is empty".to_string()));
+    };
+    let mut argv = vec![utf8(program)?];
+    argv.extend(rest.iter().cloned());
+    Ok(argv)
+}
+
+/// The argument vector of a headless run for a generic preset or custom CLI:
+/// `<program> [headless_args...] <prompt>`.
+///
+/// # Errors
+///
+/// [`LaunchError`] for an invalid prompt or a path that is not UTF-8.
+pub fn generic_headless_argv(
+    program: &Path,
+    headless_args: &[String],
+    prompt: &str,
+) -> Result<Vec<String>, LaunchError> {
+    check_prompt(prompt)?;
+    let mut argv = vec![utf8(program)?];
+    argv.extend(headless_args.iter().cloned());
+    argv.push(prompt.to_string());
+    Ok(argv)
+}
+
 /// The argument vector of a headless opencode run: `opencode run [headless_args...] <prompt>`.
 ///
 /// # Errors

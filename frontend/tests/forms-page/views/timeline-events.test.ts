@@ -374,4 +374,26 @@ suite.check('timelineEventBoundary returns null for blank or unparseable input',
 	assertEqual(timeline.timelineEventBoundary('2026-13-45'), null, 'impossible date');
 });
 
+suite.check(
+	'formatFormEventType localizes known form event types and humanizes unknown ones',
+	() => {
+		const dict: Record<string, string> = {
+			'forms.ux.eventTypes.form.record.created': '创建记录',
+			'forms.ux.eventTypes.form.record.transitioned': '状态变更'
+		};
+		const tr = (key: string) => dict[key] ?? key;
+		assertEqual(timeline.formatFormEventType('form.record.created', tr), '创建记录', 'known event');
+		assertEqual(
+			timeline.formatFormEventType('form.record.transitioned', tr),
+			'状态变更',
+			'known transition'
+		);
+		assertEqual(
+			timeline.formatFormEventType('custom.order_shipped', tr),
+			'Custom Order Shipped',
+			'unknown event humanized'
+		);
+	}
+);
+
 finish(suite.result());

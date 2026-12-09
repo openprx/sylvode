@@ -3,6 +3,7 @@ import {
 	createForm,
 	formField,
 	formsPath,
+	openFormMode,
 	provisionFormsProject,
 	runToken,
 	schemaV2,
@@ -44,10 +45,11 @@ test.describe('Universal forms / field design save', () => {
 
 		try {
 			await page.goto(formsPath(world, form.id));
-			await expect(page.getByRole('heading', { name: '记录列表' })).toBeVisible();
+			await expect(page.locator('[data-form-data-list-toolbar]')).toBeVisible();
+			await expect(page.locator('[data-record-list-panel]')).toBeVisible();
 			await expect(page.locator('#form-switcher')).toHaveValue(form.id);
 
-			await page.getByRole('button', { name: '字段设计' }).click();
+			await openFormMode(page, 'design');
 			await expect(page.getByText(`这里只修改 ${form.name} 的字段结构`)).toBeVisible();
 			await expect(page.getByRole('heading', { name: '字段库' })).toBeVisible();
 
@@ -57,6 +59,7 @@ test.describe('Universal forms / field design save', () => {
 			await expect(newField).toContainText('textarea_2');
 
 			await page.getByLabel('字段名称').fill(fieldLabel);
+			await page.locator('[data-field-inspector-advanced-key] summary').click();
 			await page.getByLabel('字段标识').fill(fieldKey);
 			const saveState = page.locator('[data-form-mode="field-design"] [data-designer-save-state]');
 			await expect(saveState).toHaveAttribute('data-designer-save-state', 'unsaved');

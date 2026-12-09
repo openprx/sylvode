@@ -2,6 +2,7 @@
 	"shell": {
 		"column": {
 			"collapse": "Collapse sidebar",
+			"expand": "Expand sidebar",
 			"search": "Search",
 			"unread": "{count} unread",
 			"backToList": "Back to {name}",
@@ -14,21 +15,30 @@
 				"all": "All workspaces…"
 			},
 			"things": {
-				"projects": "projects",
+				"projects": "spaces",
 				"workspaces": "workspaces",
 				"forms": "forms",
 				"flow": "Flow"
 			},
 			"home": {
-				"overview": "Overview",
+				"overview": "Personal hub",
+				"workspaceOverview": "Workspace overview",
+				"allWorkspaces": "All workspaces",
+				"projectsSection": "Spaces",
 				"notifications": "Notifications",
 				"myWork": "My work",
 				"market": "Market",
 				"recent": "Recent"
 			},
 			"projects": {
-				"personalCaption": "Projects belong to a workspace",
-				"current": "Project"
+				"personalCaption": "Spaces belong to a workspace",
+				"current": "Space",
+				"workspaceOverview": "Workspace overview",
+				"allSpaces": "All spaces · Assembler",
+				"directWorkbench": "Direct Workbench",
+				"manageModules": "Space settings & modules",
+				"emptyTitle": "No spaces yet",
+				"emptyAction": "Open Assembler & Templates"
 			},
 			"flow": {
 				"private": "Private",
@@ -37,7 +47,7 @@
 				"settingsLink": "Flow settings"
 			},
 			"governance": {
-				"centre": "Governance centre",
+				"centre": "Governance Center",
 				"proposals": "Proposals",
 				"templates": "Proposal templates",
 				"impact": "Impact reviews",

@@ -56,7 +56,9 @@ const STATE_KEYS: Record<string, string> = {
 	backlog: 'issue.backlog',
 	todo: 'issue.todo',
 	in_progress: 'issue.inProgress',
-	done: 'issue.done'
+	in_review: 'notification.stateInReview',
+	done: 'issue.done',
+	cancelled: 'notification.stateCancelled'
 };
 
 const PRIORITY_KEYS: Record<string, string> = {

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { copyText } from '#lib/clipboard.js';
 	import { toast } from '#lib/stores/toast.js';
+	import { confirmAction } from '#lib/ui/dialog/confirm.js';
+	import Button from '#lib/ui/button/Button.svelte';
+	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { flowApi, type FlowShareLink } from '#lib/api/flow.js';
 	import { flowErrorFromResult } from '#lib/flow/command-service.js';
@@ -72,10 +75,19 @@
 		await load();
 	}
 
-	async function revoke(linkId: string): Promise<void> {
+	async function revoke(link: FlowShareLink): Promise<void> {
 		if (busy) return;
+		const confirmed = await confirmAction({
+			tone: 'destructive',
+			title: get(t)('uxGuardrails.flowShare.revokeTitle', {
+				values: { prefix: link.token_prefix }
+			}),
+			body: get(t)('uxGuardrails.flowShare.revokeBody'),
+			confirmLabel: get(t)('uxGuardrails.flowShare.revokeConfirm')
+		});
+		if (!confirmed) return;
 		busy = true;
-		const result = await flowApi.revokeShareLink(objectId, linkId);
+		const result = await flowApi.revokeShareLink(objectId, link.id);
 		busy = false;
 		if (result.code !== 0) {
 			failureKey = flowErrorDetailKey(flowErrorFromResult(result));
@@ -108,9 +120,9 @@
 			{#each active as link (link.id)}
 				<li class="flex items-center justify-between gap-2 text-support">
 					<span class="font-mono text-meta text-fg-muted">{link.token_prefix}…</span>
-					<button type="button" class="text-meta text-danger" onclick={() => revoke(link.id)}>
+					<Button variant="danger-quiet" size="sm" disabled={busy} onclick={() => revoke(link)}>
 						{$t('flow.share.public.revoke')}
-					</button>
+					</Button>
 				</li>
 			{/each}
 		</ul>

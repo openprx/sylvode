@@ -91,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     let db = connect_db(&config.database_runtime()?).await?;
+    platform::cache::init(platform::cache::CacheClient::with_pg_notify(db.clone()));
     migrate::run_migrations(&db).await?;
     migrate::verify_governance_schema(&db).await?;
     // Stored secret values must be openable with the configured key ring, or the API does not start.
@@ -311,6 +312,7 @@ async fn drain_after(
     // Streams first: nothing below can make one end.
     api::oauth::stream::begin_shutdown();
     api::events::hints::begin_shutdown();
+    api::events::bot_stream::begin_shutdown();
     // The receiver is gone only if the reaper already stopped; nothing is left to stop then.
     let _ = reaper_stop.send(true);
     let closed = begin_flow_drain();

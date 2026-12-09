@@ -222,6 +222,7 @@ async fn b3_claim_link_and_order_state_apply_line_effects() {
     let named = crate::routes::form::transition_form_record(
         State(s.clone()),
         Extension(claims_for(u)),
+        None,
         Path((order.id, "finish".to_owned())),
     );
     session(u).scope(Box::pin(named)).await.unwrap();

@@ -77,7 +77,9 @@ fn an_invalid_key_or_cli_is_refused() {
         "invalid_project_key"
     );
     assert_eq!(
-        resolve(&cfg, BOT, "SV", "vim", Channel::Tmux).expect_err("cli").code,
+        resolve(&cfg, BOT, "SV", "Bad-CLI!", Channel::Tmux)
+            .expect_err("cli")
+            .code,
         "invalid_project_key"
     );
 }

@@ -2,6 +2,7 @@
 	"shell": {
 		"column": {
 			"collapse": "收起侧栏",
+			"expand": "展开侧栏",
 			"search": "搜索",
 			"unread": "{count} 条未读",
 			"backToList": "返回{name}",
@@ -14,21 +15,30 @@
 				"all": "全部工作区…"
 			},
 			"things": {
-				"projects": "项目",
+				"projects": "空间",
 				"workspaces": "工作区",
 				"forms": "表单",
 				"flow": "Flow"
 			},
 			"home": {
-				"overview": "概览",
+				"overview": "个人大厅",
+				"workspaceOverview": "工作区总览",
+				"allWorkspaces": "全部工作区",
+				"projectsSection": "空间",
 				"notifications": "通知",
 				"myWork": "我的工作",
-				"market": "市场",
+				"market": "插件市场",
 				"recent": "最近"
 			},
 			"projects": {
-				"personalCaption": "项目属于某个工作区",
-				"current": "项目"
+				"personalCaption": "空间属于某个工作区",
+				"current": "空间",
+				"workspaceOverview": "工作区总览",
+				"allSpaces": "所有空间 · 组装台",
+				"directWorkbench": "直达工作台",
+				"manageModules": "空间配置 / 管理模块",
+				"emptyTitle": "还没有空间",
+				"emptyAction": "前往组装台套用行业模板"
 			},
 			"flow": {
 				"private": "私人",

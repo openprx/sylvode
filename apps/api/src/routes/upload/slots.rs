@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{MAX_UPLOAD_BYTES, is_image_extension, media, thumbnail_file_name};
+use super::{is_image_extension, max_upload_bytes, media, thumbnail_file_name};
 use crate::{
     error::ApiError,
     locks::{self, WriterTarget, WsMode},
@@ -135,7 +135,8 @@ async fn issue(
     };
     let actor = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::unauthenticated("invalid subject"))?;
     let size = input.size_bytes;
-    if !(1..=i64::try_from(MAX_UPLOAD_BYTES).map_err(|_| ApiError::Internal)?).contains(&size) {
+    let max_bytes = max_upload_bytes();
+    if !(1..=i64::try_from(max_bytes).map_err(|_| ApiError::Internal)?).contains(&size) {
         return Err(refusal(StatusCode::PAYLOAD_TOO_LARGE, "upload_too_large"));
     }
     let name = input.filename.rsplit(['/', '\\']).next().unwrap_or("").trim();
@@ -235,7 +236,7 @@ async fn issue(
     );
     Ok(
         json!({"file_id":id,"upload_url":url,"method":"PUT","header_name":"X-Upload-Token","upload_token":token,
-        "content_type":ct,"expires_at":expires,"max_bytes":MAX_UPLOAD_BYTES,"curl":curl}),
+        "content_type":ct,"expires_at":expires,"max_bytes":max_bytes,"curl":curl}),
     )
 }
 

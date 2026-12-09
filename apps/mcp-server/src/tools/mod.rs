@@ -1,3 +1,4 @@
+pub mod assembly;
 pub mod capabilities;
 pub mod catalog;
 pub mod comments;
@@ -28,6 +29,7 @@ pub mod release;
 pub mod scenario_tools;
 pub mod schema_check;
 pub mod search;
+pub mod spaces;
 pub mod sprints;
 pub mod tasks;
 #[cfg(test)]
@@ -74,6 +76,7 @@ pub fn get_all_tool_definitions() -> Vec<ToolDefinition> {
         forms::get_form_record_tool(),
         forms::create_form_record_tool(),
         forms::update_form_record_tool(),
+        forms::transition_form_record_tool(),
         forms::link_form_record_tool(),
         forms::list_form_relation_targets_tool(),
         forms::list_form_record_children_tool(),
@@ -165,6 +168,8 @@ pub fn get_all_tool_definitions() -> Vec<ToolDefinition> {
     tools.extend(flow_hardening_tool_definitions());
     tools.push(objects::repair_quarantine_tool());
     tools.extend(flow_social::tool_definitions());
+    tools.extend(spaces::tool_definitions());
+    tools.extend(assembly::tool_definitions());
     tools.extend(tasks::tool_definitions());
     tools
 }
@@ -456,6 +461,7 @@ mod tests {
             "form_records.get",
             "form_records.create",
             "form_records.update",
+            "form_records.transition",
             "form_records.link",
             "form_records.relation_targets",
             "form_records.children",
@@ -501,6 +507,20 @@ mod tests {
             "objects.relations",
             "objects.search",
             "collab.projection_lag",
+            "spaces.list",
+            "spaces.create",
+            "spaces.update",
+            "spaces.delete",
+            "spaces.apply_preset",
+            "mounts.create",
+            "mounts.update",
+            "mounts.delete",
+            "links.list",
+            "links.create",
+            "links.delete",
+            "assembly.propose",
+            "assembly.list",
+            "assembly.commit",
         ] {
             assert!(
                 unique.contains(expected),

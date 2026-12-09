@@ -20,7 +20,7 @@ pub const MAX_SCOPE_STRING_LEN: usize = 1024;
 /// Names reserved for later releases. Requests for them are refused as `invalid_scope`.
 pub const RESERVED_SCOPES: [&str; 3] = ["flow:read", "flow:write", "tasks:dispatch"];
 
-/// One scope of the first release's vocabulary.
+/// One scope of the OAuth vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
     ProjectsRead,
@@ -28,23 +28,29 @@ pub enum Scope {
     WorkItemsWrite,
     FormsRead,
     FormsWrite,
+    FormsEvents,
     NotificationsRead,
     NotificationsWrite,
     TasksRead,
+    ApprovalsRead,
+    ApprovalsWrite,
     OfflineAccess,
 }
 
 impl Scope {
     /// The whole vocabulary, in the order metadata documents list it.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::ProjectsRead,
         Self::WorkItemsRead,
         Self::WorkItemsWrite,
         Self::FormsRead,
         Self::FormsWrite,
+        Self::FormsEvents,
         Self::NotificationsRead,
         Self::NotificationsWrite,
         Self::TasksRead,
+        Self::ApprovalsRead,
+        Self::ApprovalsWrite,
         Self::OfflineAccess,
     ];
 
@@ -55,9 +61,12 @@ impl Scope {
             Self::WorkItemsWrite => "work_items:write",
             Self::FormsRead => "forms:read",
             Self::FormsWrite => "forms:write",
+            Self::FormsEvents => "forms:events",
             Self::NotificationsRead => "notifications:read",
             Self::NotificationsWrite => "notifications:write",
             Self::TasksRead => "tasks:read",
+            Self::ApprovalsRead => "approvals:read",
+            Self::ApprovalsWrite => "approvals:write",
             Self::OfflineAccess => "offline_access",
         }
     }
@@ -76,6 +85,7 @@ impl Scope {
         match self {
             Self::WorkItemsWrite => Some(Self::WorkItemsRead),
             Self::FormsWrite => Some(Self::FormsRead),
+            Self::ApprovalsWrite => Some(Self::ApprovalsRead),
             _ => None,
         }
     }
@@ -83,7 +93,10 @@ impl Scope {
     /// Whether the user may untick the scope on the consent page. A scope that is not optional is
     /// shown fixed when the client asked for it.
     pub const fn optional_on_consent(self) -> bool {
-        matches!(self, Self::WorkItemsWrite | Self::FormsWrite | Self::NotificationsWrite)
+        matches!(
+            self,
+            Self::WorkItemsWrite | Self::FormsWrite | Self::NotificationsWrite | Self::ApprovalsWrite
+        )
     }
 }
 
@@ -325,9 +338,12 @@ mod tests {
                 "work_items:write",
                 "forms:read",
                 "forms:write",
+                "forms:events",
                 "notifications:read",
                 "notifications:write",
                 "tasks:read",
+                "approvals:read",
+                "approvals:write",
                 "offline_access"
             ]
         );
@@ -339,7 +355,15 @@ mod tests {
             .filter(|s| s.optional_on_consent())
             .map(|s| s.as_str())
             .collect();
-        assert_eq!(optional, ["work_items:write", "forms:write", "notifications:write"]);
+        assert_eq!(
+            optional,
+            [
+                "work_items:write",
+                "forms:write",
+                "notifications:write",
+                "approvals:write"
+            ]
+        );
     }
 
     #[test]
@@ -396,13 +420,18 @@ mod tests {
         assert!(read.allows(Scope::WorkItemsRead) && !read.allows(Scope::WorkItemsWrite));
         let forms = ScopeSet::from_scopes(&[Scope::FormsWrite]);
         assert!(forms.allows(Scope::FormsRead));
+        let approvals = ScopeSet::from_scopes(&[Scope::ApprovalsWrite]);
+        assert!(approvals.allows(Scope::ApprovalsWrite) && approvals.allows(Scope::ApprovalsRead));
+        assert!(!approvals.contains(Scope::ApprovalsRead));
         // No other write scope implies a read scope.
         let notifications = ScopeSet::from_scopes(&[Scope::NotificationsWrite]);
         assert!(!notifications.allows(Scope::NotificationsRead));
         for scope in Scope::ALL {
             let expected = matches!(
                 (scope, scope.implied_read()),
-                (Scope::WorkItemsWrite, Some(Scope::WorkItemsRead)) | (Scope::FormsWrite, Some(Scope::FormsRead))
+                (Scope::WorkItemsWrite, Some(Scope::WorkItemsRead))
+                    | (Scope::FormsWrite, Some(Scope::FormsRead))
+                    | (Scope::ApprovalsWrite, Some(Scope::ApprovalsRead))
             ) || scope.implied_read().is_none();
             assert!(expected, "{scope:?}");
         }
@@ -469,7 +498,7 @@ mod tests {
             TokenResource::Mcp.scopes_supported().to_scope_string(),
             "projects:read work_items:read work_items:write forms:read forms:write"
         );
-        assert_eq!(TokenResource::Api.scopes_supported().iter().count(), 8);
+        assert_eq!(TokenResource::Api.scopes_supported().iter().count(), 11);
         assert!(!TokenResource::Api.scopes_supported().contains(Scope::OfflineAccess));
     }
 

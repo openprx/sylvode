@@ -11,14 +11,23 @@
 		type ReviewRating,
 		type ReviewStatus
 	} from '#lib/api/impact-reviews.js';
+	import { proposalsApi } from '#lib/api/proposals.js';
 	import { toast } from '#lib/stores/toast.js';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { groupProjectOptionsByWorkspace } from '#lib/utils/project-options.js';
 
 	let loading = $state(true);
 	let reviews = $state<ImpactReview[]>([]);
+	let proposalTitles = $state<Record<string, string>>({});
 	const projects = $derived($projectOptionsStore.items);
 	const groupedProjects = $derived.by(() => groupProjectOptionsByWorkspace(projects));
+	const projectNameById = $derived(
+		Object.fromEntries(projects.map((project) => [project.id, project.name])) as Record<
+			string,
+			string
+		>
+	);
+
 	let selectedProjectId = $state('');
 	let status = $state<'all' | ReviewStatus>('all');
 	let rating = $state<'all' | ReviewRating>('all');
@@ -41,6 +50,24 @@
 		loading = false;
 	}
 
+	async function hydrateProposalTitles(items: ImpactReview[]) {
+		const missingIds = Array.from(
+			new Set(items.map((item) => item.proposal_id).filter((id) => id && !proposalTitles[id]))
+		);
+		if (missingIds.length === 0) return;
+
+		const results = await Promise.all(missingIds.map((id) => proposalsApi.get(id)));
+		const next: Record<string, string> = { ...proposalTitles };
+		for (let idx = 0; idx < missingIds.length; idx += 1) {
+			const res = results[idx];
+			const title = res.code === 0 ? res.data?.proposal?.title?.trim() : '';
+			if (title) {
+				next[missingIds[idx]] = title;
+			}
+		}
+		proposalTitles = next;
+	}
+
 	async function loadReviews() {
 		const res = await impactReviewsApi.list({
 			project_id: selectedProjectId || undefined,
@@ -59,9 +86,22 @@
 		reviews = res.data.items ?? [];
 		total = res.data.total;
 		totalPages = res.data.total_pages;
+		void hydrateProposalTitles(reviews);
 	}
 
-	async function onSearch() {
+	const hasActiveFilters = $derived(
+		Boolean(selectedProjectId || status !== 'all' || rating !== 'all')
+	);
+
+	async function resetFilters() {
+		selectedProjectId = '';
+		status = 'all';
+		rating = 'all';
+		page = 1;
+		await loadReviews();
+	}
+
+	async function onFilterChange() {
 		page = 1;
 		await loadReviews();
 	}
@@ -73,37 +113,36 @@
 	}
 
 	async function nextPage() {
-		if (totalPages > 0 && page >= totalPages) return;
+		if (totalPages === 0 || page >= totalPages) return;
 		page += 1;
 		await loadReviews();
 	}
 
+	function proposalTitleFor(proposalId: string): string {
+		return proposalTitles[proposalId] || get(t)('governanceUi.impactList.proposalFallback');
+	}
+
+	function projectNameFor(projectId: string): string {
+		return projectNameById[projectId] || get(t)('governanceUi.impactList.projectFallback');
+	}
+
 	function statusTone(reviewStatus: ReviewStatus): string {
 		switch (reviewStatus) {
-			case 'pending':
-				return 'bg-surface text-fg';
-			case 'collecting':
-				return 'bg-surface text-fg';
-			case 'completed':
-				return 'bg-surface text-fg';
 			case 'skipped':
 				return 'bg-warning-soft text-warning';
+			default:
+				return 'bg-surface text-fg';
 		}
 	}
+
 	function ratingTone(reviewRating?: ReviewRating): string {
 		switch (reviewRating) {
-			case 'S':
-				return 'bg-surface text-fg';
-			case 'A':
-				return 'bg-surface text-fg';
-			case 'B':
-				return 'bg-surface text-fg';
 			case 'C':
 				return 'bg-warning-soft text-warning';
 			case 'F':
 				return 'bg-danger-soft text-danger';
 			default:
-				return 'bg-surface text-fg-muted';
+				return 'bg-surface text-fg';
 		}
 	}
 </script>
@@ -119,7 +158,7 @@
 		description={$t('impactReview.listSubtitle')}
 	/>
 
-	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-4">
+	<div class="grid grid-cols-1 gap-3 rounded-card border border-line bg-raised p-4 md:grid-cols-3">
 		<div>
 			<label for="impact-review-project" class="mb-1 block text-support text-fg-muted"
 				>{$t('impactReview.project')}</label
@@ -127,9 +166,10 @@
 			<select
 				id="impact-review-project"
 				bind:value={selectedProjectId}
+				onchange={onFilterChange}
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
-				<option value="">{`- ${$t('impactReview.allProjects')} -`}</option>
+				<option value="">{$t('governanceUi.trust.allProjects')}</option>
 				{#each groupedProjects as group, index (index)}
 					<optgroup label={group.workspaceName}>
 						{#each group.items as project (project.id)}
@@ -146,6 +186,7 @@
 			<select
 				id="impact-review-status"
 				bind:value={status}
+				onchange={onFilterChange}
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="all">{$t('impactReview.status.all')}</option>
@@ -162,25 +203,28 @@
 			<select
 				id="impact-review-rating"
 				bind:value={rating}
+				onchange={onFilterChange}
 				class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 			>
 				<option value="all">{$t('impactReview.ratingAll')}</option>
-				<option value="S">S</option>
-				<option value="A">A</option>
-				<option value="B">B</option>
-				<option value="C">C</option>
-				<option value="F">F</option>
+				<option value="S">{$t('governanceUi.review.ratings.S')}</option>
+				<option value="A">{$t('governanceUi.review.ratings.A')}</option>
+				<option value="B">{$t('governanceUi.review.ratings.B')}</option>
+				<option value="C">{$t('governanceUi.review.ratings.C')}</option>
+				<option value="F">{$t('governanceUi.review.ratings.F')}</option>
 			</select>
 		</div>
-		<div class="flex items-end">
-			<button
-				type="button"
-				onclick={onSearch}
-				class="w-full rounded-control rf-filled bg-primary px-3 py-2 text-label text-on-primary"
-			>
-				{$t('common.search')}
-			</button>
-		</div>
+		{#if hasActiveFilters}
+			<div class="flex items-end md:col-span-3">
+				<button
+					type="button"
+					onclick={resetFilters}
+					class="rounded-control border border-line bg-surface px-3 py-1.5 text-meta text-fg hover:bg-raised"
+				>
+					{$t('governanceUi.proposals.clearFilters')}
+				</button>
+			</div>
+		{/if}
 	</div>
 
 	<div class="rounded-card border border-line bg-raised p-4">
@@ -197,7 +241,7 @@
 								href={resolve('/(app)/proposals/[id]', { id: review.proposal_id })}
 								class="text-support font-medium text-fg underline"
 							>
-								{review.proposal_id}
+								{proposalTitleFor(review.proposal_id)}
 							</a>
 							<a
 								href={resolve('/(app)/proposals/[id]/review', { id: review.proposal_id })}
@@ -213,7 +257,9 @@
 							</span>
 						</div>
 						<div class="grid grid-cols-1 gap-2 text-meta text-fg-muted md:grid-cols-4">
-							<p>{$t('impactReview.reviewId')}: {review.id}</p>
+							<p>
+								{$t('governanceUi.impactList.projectLabel')}: {projectNameFor(review.project_id)}
+							</p>
 							<p>
 								{$t('impactReview.scheduledAt')}: {review.scheduled_at
 									? new Date(review.scheduled_at).toLocaleString()
@@ -243,7 +289,7 @@
 				<button
 					type="button"
 					onclick={prevPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface disabled:cursor-not-allowed disabled:bg-surface disabled:text-fg-muted"
 					disabled={page <= 1}
 				>
 					{$t('governance.prevPage')}
@@ -251,8 +297,8 @@
 				<button
 					type="button"
 					onclick={nextPage}
-					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface"
-					disabled={totalPages > 0 && page >= totalPages}
+					class="rounded border border-fg bg-raised px-3 py-1.5 text-meta hover:bg-surface disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
+					disabled={totalPages === 0 || page >= totalPages}
 				>
 					{$t('governance.nextPage')}
 				</button>

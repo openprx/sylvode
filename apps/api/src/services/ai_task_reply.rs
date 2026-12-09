@@ -21,7 +21,7 @@ use crate::{
     error::ApiError,
     routes::proposal::find_proposal,
     services::{
-        ai_task_reply_mentions::MentionDispatch,
+        ai_task_reply_mentions::{MentionDispatch, MentionTaskDispatch},
         ai_task_service::AiTaskRow,
         ai_task_view::SourceKind,
         comments::insert_comment,
@@ -95,6 +95,8 @@ pub struct ReplyReport {
     pub label_added: Option<Uuid>,
     pub vote: Option<String>,
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mention_tasks: Vec<MentionTaskDispatch>,
 }
 
 /// A report and the webhooks to send once the transaction has committed.
@@ -119,7 +121,10 @@ pub struct RoutedReply {
 /// A database failure while dispatching.
 pub async fn dispatch_and_send(state: &AppState, routed: &mut RoutedReply) -> Result<(), ApiError> {
     if let Some(pending) = routed.pending_mentions.take() {
-        routed.task_bots = super::ai_task_reply_mentions::dispatch_mentions(&state.db, &pending).await?;
+        let dispatched = super::ai_task_reply_mentions::dispatch_mentions(&state.db, &pending).await?;
+        routed.task_bots = dispatched.task_bots;
+        routed.report.mention_tasks.extend(dispatched.mention_tasks);
+        routed.report.warnings.extend(dispatched.warnings);
     }
     send_reply_triggers(state, &routed.triggers, &routed.task_bots);
     Ok(())

@@ -47,11 +47,13 @@ export const PROJECT_NAV_KEYS = {
 	cycles: 'shell.projectNav.cycles',
 	forms: 'shell.projectNav.forms',
 	allForms: 'shell.projectNav.allForms',
-	apps: 'shell.projectNav.apps',
+	apps: 'uxPluginsNav.nav.projectApps',
 	sites: 'shell.projectNav.sites',
 	settings: 'shell.projectNav.settings',
+	generalSection: 'uxP4.projectSettings.navGeneral',
 	pluginsSection: 'shell.sections.projectPlugins',
-	executionSection: 'execution.connection.title',
+	executionSection: 'uxP4.projectSettings.navExecution',
+	alertsHubSection: 'shell.sections.projectAlertsHub',
 	inboundSourcesSection: 'inbound.sources.title',
 	alertRulesSection: 'inbound.rules.title',
 	navigationSection: 'shell.sections.navigation',
@@ -96,11 +98,24 @@ export function projectHome(
 	return project.type_key === CUSTOM_FORM_TYPE ? `${base}/forms` : base;
 }
 
+export type ProjectSettingsGroup = 'general' | 'automation' | 'alerts' | 'structure';
+export type ProjectSettingsIcon =
+	| 'sliders'
+	| 'terminal'
+	| 'inbox'
+	| 'webhook'
+	| 'compass'
+	| 'puzzle';
+
 export interface SettingsSectionEntry {
 	id: string;
 	label: string;
 	labelKey: string;
 	href: string;
+	group: ProjectSettingsGroup;
+	icon: ProjectSettingsIcon;
+	/** Additional route section ids that highlight this entry (e.g. alert-rules inside alerts hub). */
+	alsoMatches?: readonly string[];
 }
 
 /**
@@ -113,45 +128,58 @@ export function settingsSections(
 	options: { base?: string; translate?: NavTranslate } = {}
 ): SettingsSectionEntry[] {
 	if (!isAdmin) return [];
-	void typeKey; // every type has Plugins, Execution, Inbound sources and Alert rules; External API, Public forms and Templates join per type later
+	void typeKey;
 	const base = options.base ?? '';
 	const t = options.translate ?? identity;
 	return [
 		{
-			id: 'plugins',
-			label: t(PROJECT_NAV_KEYS.pluginsSection),
-			labelKey: PROJECT_NAV_KEYS.pluginsSection,
-			href: `${base}/settings/plugins`
+			id: 'general',
+			label: t(PROJECT_NAV_KEYS.generalSection),
+			labelKey: PROJECT_NAV_KEYS.generalSection,
+			href: `${base}/settings`,
+			group: 'general',
+			icon: 'sliders'
 		},
 		{
 			id: 'execution',
 			label: t(PROJECT_NAV_KEYS.executionSection),
 			labelKey: PROJECT_NAV_KEYS.executionSection,
-			href: `${base}/settings/execution`
-		},
-		{
-			id: 'inbound-sources',
-			label: t(PROJECT_NAV_KEYS.inboundSourcesSection),
-			labelKey: PROJECT_NAV_KEYS.inboundSourcesSection,
-			href: `${base}/settings/inbound-sources`
-		},
-		{
-			id: 'alert-rules',
-			label: t(PROJECT_NAV_KEYS.alertRulesSection),
-			labelKey: PROJECT_NAV_KEYS.alertRulesSection,
-			href: `${base}/settings/alert-rules`
-		},
-		{
-			id: 'navigation',
-			label: t(PROJECT_NAV_KEYS.navigationSection),
-			labelKey: PROJECT_NAV_KEYS.navigationSection,
-			href: `${base}/settings/navigation`
+			href: `${base}/settings/execution`,
+			group: 'automation',
+			icon: 'terminal'
 		},
 		{
 			id: 'drafts',
 			label: t(PROJECT_NAV_KEYS.draftsSection),
 			labelKey: PROJECT_NAV_KEYS.draftsSection,
-			href: `${base}/settings/drafts`
+			href: `${base}/settings/drafts`,
+			group: 'automation',
+			icon: 'inbox'
+		},
+		{
+			id: 'inbound-sources',
+			label: t(PROJECT_NAV_KEYS.alertsHubSection),
+			labelKey: PROJECT_NAV_KEYS.alertsHubSection,
+			href: `${base}/settings/inbound-sources`,
+			group: 'alerts',
+			icon: 'webhook',
+			alsoMatches: ['alert-rules']
+		},
+		{
+			id: 'navigation',
+			label: t(PROJECT_NAV_KEYS.navigationSection),
+			labelKey: PROJECT_NAV_KEYS.navigationSection,
+			href: `${base}/settings/navigation`,
+			group: 'structure',
+			icon: 'compass'
+		},
+		{
+			id: 'plugins',
+			label: t(PROJECT_NAV_KEYS.pluginsSection),
+			labelKey: PROJECT_NAV_KEYS.pluginsSection,
+			href: `${base}/settings/plugins`,
+			group: 'structure',
+			icon: 'puzzle'
 		}
 	];
 }
@@ -215,17 +243,16 @@ export function projectTree(input: ProjectTreeInput): TreeNode {
 	}
 	children.push(formsNode);
 
-	if ((appsCount ?? 0) > 0 || (input.apps?.length ?? 0) > 0 || isWorkspaceAdmin) {
-		const appsNode = row('apps', PROJECT_NAV_KEYS.apps, `${base}/apps`);
-		if (input.apps && input.apps.length > 0)
-			appsNode.children = input.apps.map((app) => ({
-				kind: 'app' as const,
-				id: `app:${project.id}:${app.key}:${app.route}`,
-				label: app.label,
-				href: `${base}/apps/${encodeURIComponent(app.key)}/${encodeURIComponent(app.route)}`
-			}));
-		children.push(appsNode);
-	}
+	void appsCount;
+	const appsNode = row('apps', PROJECT_NAV_KEYS.apps, `${base}/apps`);
+	if (input.apps && input.apps.length > 0)
+		appsNode.children = input.apps.map((app) => ({
+			kind: 'app' as const,
+			id: `app:${project.id}:${app.key}:${app.route}`,
+			label: app.label,
+			href: `${base}/apps/${encodeURIComponent(app.key)}/${encodeURIComponent(app.route)}`
+		}));
+	children.push(appsNode);
 	children.push(row('sites', PROJECT_NAV_KEYS.sites, `${base}/sites`));
 	if (isWorkspaceAdmin)
 		children.push(row('settings', PROJECT_NAV_KEYS.settings, `${base}/settings`));

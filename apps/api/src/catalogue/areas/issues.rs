@@ -1,8 +1,8 @@
 //! Catalogue entries of the `issues` router area (`router/issues.rs`).
 
 use crate::catalogue::types::dsl::{
-    Admin, Delete, Destructive, Entry, Filtered, Find, Get, Post, Project, Put, Read, Workspace, WorkspaceAdmin, Write,
-    bot,
+    Admin, Delete, Destructive, Entry, Filtered, Find, Get, Own, Post, Project, Put, Read, Workspace, WorkspaceAdmin,
+    Write, bot, console,
 };
 
 #[rustfmt::skip]
@@ -21,6 +21,7 @@ pub static ENTRIES: &[Entry] = &[
     bot("work_items.items.read/effective_workflow", Get, "/api/v1/projects/{project_id}/workflow/effective", Project(Find::Project("project_id")), Read),
     bot("work_items.items.read/list", Get, "/api/v1/projects/{project_id}/issues", Project(Find::Project("project_id")), Read).oauth(),
     bot("work_items.items.read/mine", Get, "/api/v1/my/issues", Filtered, Read),
+    console("work_items.overview.read/mine", Get, "/api/v1/my/overview", Own, Read).no_plugin(),
     bot("work_items.items.read/my_activities", Get, "/api/v1/my/activities", Filtered, Read),
     bot("work_items.items.read/pages", Get, "/api/v1/issues/{issue_id}/pages", Project(Find::Issue("issue_id")), Read).oauth(),
     bot("work_items.items.read/project_activities", Get, "/api/v1/projects/{project_id}/activities", Project(Find::Project("project_id")), Read),

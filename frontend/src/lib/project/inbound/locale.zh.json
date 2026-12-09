@@ -1,5 +1,16 @@
 {
 	"inbound": {
+		"hub": {
+			"title": "告警接入",
+			"description": "接入外部监控或安全系统事件，并通过规则自动创建工作项或指派机器人响应。",
+			"tabsLabel": "告警接入分组",
+			"step1Title": "创建入站来源",
+			"step1Body": "生成专属 Webhook 地址、令牌与签名密钥",
+			"step2Title": "配置告警规则",
+			"step2Body": "按事件类型与严重级别筛选并指派处理动作",
+			"step3Title": "自动建单与响应",
+			"step3Body": "自动创建告警工作项、通知成员或派发机器人"
+		},
 		"forbidden": "只有工作区所有者和管理员可以管理本项目的告警来源和规则。",
 		"disabledOnServer": "本服务器已关闭入站事件（[inbound] enabled = false）。可以先配置来源，但在管理员开启之前所有事件都会被拒绝。",
 		"sources": {
@@ -40,7 +51,7 @@
 				"lastEventValue": "{time}，来自 {ip}",
 				"never": "从未",
 				"actsAs": "代表",
-				"actsAsHelp": "告警事项以此人的名义创建。",
+				"actsAsHelp": "告警工作项以此人的名义创建。",
 				"removedUser": "已删除的用户",
 				"limits": "限额",
 				"limitsValue": "每分钟 {rate} 个 · 每天 {cap} 个",
@@ -77,12 +88,12 @@
 			},
 			"takeOverDialog": {
 				"title": "接管 {source}？",
-				"body": "该来源的告警事项将以你的名义创建，只要你仍是所有者或管理员，该来源就会重新接收事件。",
+				"body": "该来源的告警工作项将以你的名义创建，只要你仍是所有者或管理员，该来源就会重新接收事件。",
 				"confirm": "接管"
 			},
 			"deleteDialog": {
 				"title": "删除 {source}？",
-				"body": "该来源的令牌立即失效，已存储的事件会被删除。它创建的事项会保留。此操作无法撤销。",
+				"body": "该来源的令牌立即失效，已存储的事件会被删除。它创建的工作项会保留。此操作无法撤销。",
 				"bodyRules": "绑定到它的 {count} 条告警规则也会被删除：{rules}。",
 				"confirm": "删除来源",
 				"busy": "正在删除…"
@@ -119,7 +130,7 @@
 				"kind": "类型",
 				"severity": "严重级别",
 				"outcome": "结果",
-				"workItem": "事项",
+				"workItem": "工作项",
 				"signed": "签名"
 			},
 			"signedYes": "已签名",
@@ -178,10 +189,10 @@
 			"anySource": "任何来源",
 			"anyKind": "任何类型",
 			"andAbove": "{severity} 及以上",
-			"actionWorkItem": "创建事项",
+			"actionWorkItem": "创建工作项",
 			"actionBot": "交给 {bot}",
 			"moreKinds": "+{count}",
-			"warnBotNotConnected": "{bot} 未连接到本项目，它的任务无法到达 runner。",
+			"warnBotNotConnected": "{bot} 未连接到本项目，它的任务无法到达运行器。",
 			"warnNoRecipients": "此规则创建告警时不会通知任何人。",
 			"new": "新规则",
 			"editTitle": "编辑 {name}",
@@ -197,8 +208,8 @@
 			"kindsHelp": "精确类型（如 waf.attack_detected）或前缀（如 waf.*）。留空表示所有类型。请匹配攻击类事件而不是配置变更，以免机器人自己的操作再次触发规则。",
 			"minSeverity": "最低严重级别",
 			"action": "动作",
-			"actionOpen": "创建事项并通知相关人员",
-			"actionHand": "创建事项并交给机器人",
+			"actionOpen": "创建工作项并通知相关人员",
+			"actionHand": "创建工作项并交给机器人",
 			"bot": "机器人",
 			"botConnectedSuffix": "· 已连接到本项目",
 			"instructions": "给机器人的指令",
@@ -280,7 +291,7 @@
 				"noMatch": "没有匹配的规则；该事件只会被存储。"
 			},
 			"alert": {
-				"would_open": "会创建新的告警事项",
+				"would_open": "会创建新的告警工作项",
 				"would_attach": "会并入未关闭的告警",
 				"would_refuse_alert_cap": "不会创建：已达到规则每小时的告警上限",
 				"no_rule": "无告警"
@@ -307,7 +318,7 @@
 				"recipients": {
 					"other": "通知 {count} 人"
 				},
-				"title": "事项标题",
+				"title": "工作项标题",
 				"limits": "限额",
 				"rules": "已检查的规则"
 			},
@@ -327,7 +338,7 @@
 				"draft": "此规则（未保存）"
 			},
 			"more": {
-				"nothingCreated": "测试不会创建任何内容：不创建告警、事项、机器人任务或通知，也不计入任何限额。",
+				"nothingCreated": "测试不会创建任何内容：不创建告警、工作项、机器人任务或通知，也不计入任何限额。",
 				"draftIncluded": "正在编辑的规则会按当前内容（未保存）一并参与测试。",
 				"loadFailed": "无法加载来源或事件。",
 				"retry": "重试",

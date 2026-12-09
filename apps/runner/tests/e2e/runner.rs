@@ -141,7 +141,7 @@ async fn a_headless_task_runs_in_the_canonical_directory_and_is_failed_when_left
     assert!(
         lines
             .iter()
-            .any(|l| l == &format!("[Sylvode task] id={TASK} attempt=1/9")),
+            .any(|l| l == &format!("[Sylvode task] task_id={TASK} attempt=1/9")),
         "{lines:?}"
     );
     assert!(lines.iter().any(|l| l.contains("sylvode_task_complete")), "{lines:?}");

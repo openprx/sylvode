@@ -61,6 +61,60 @@ export function mayRefreshForms(state: {
 }): boolean {
 	return state.active && state.visible && state.online && !state.saving && !state.loading;
 }
+export interface FormsRefreshRecordQuery {
+	view_id?: string;
+	sort?: string;
+	filter?: Record<string, unknown> | null;
+	per_page?: number;
+	clientFilter?: boolean;
+}
+export function buildFormsRefreshRecordParams(input: {
+	paging: boolean;
+	recordPage: number;
+	listPageSize: number;
+	query: FormsRefreshRecordQuery;
+	focusedRecordIds: readonly string[];
+	maxExportRecordIds: number;
+}): {
+	page: number;
+	per_page: number | undefined;
+	view_id: string | undefined;
+	sort: string | undefined;
+	filter: string | undefined;
+	record_ids: string[] | undefined;
+} {
+	const perPage = input.paging ? input.listPageSize : input.query.per_page;
+	const pageNumber = input.paging ? Math.max(1, Math.trunc(input.recordPage || 1)) : 1;
+	const focused =
+		input.focusedRecordIds.length > 0 &&
+		input.focusedRecordIds.length <= input.maxExportRecordIds &&
+		!input.query.clientFilter
+			? [...input.focusedRecordIds]
+			: undefined;
+	return {
+		page: pageNumber,
+		per_page: perPage,
+		view_id: input.query.view_id,
+		sort: input.query.sort,
+		filter:
+			input.query.filter === undefined
+				? undefined
+				: input.query.filter === null
+					? 'null'
+					: JSON.stringify(input.query.filter),
+		record_ids: focused
+	};
+}
+export function preserveSelectedRecordOnRefresh<T extends { id: string }>(
+	selectedRecord: T | null,
+	panelRecordId: string | null,
+	rows: readonly T[]
+): T | null {
+	if (!selectedRecord) return null;
+	const refreshed = rows.find((row) => row.id === selectedRecord.id);
+	if (refreshed) return refreshed;
+	return selectedRecord.id === panelRecordId ? selectedRecord : null;
+}
 export class FormsRefreshLatch {
 	private active = false;
 	private disposed = false;

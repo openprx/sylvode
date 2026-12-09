@@ -42,4 +42,14 @@ suite.check('allows root-relative links and rejects protocol-relative URLs', () 
 	assert(!protoImg.includes('<img '), protoImg);
 });
 
+suite.check('renders markdown blockquotes while escaping raw HTML inside them', () => {
+	const html = renderMarkdown('> **Alice**: hello <script>alert(1)</script>\n> second line');
+	assert(html.startsWith('<blockquote>'), html);
+	assert(html.endsWith('</blockquote>'), html);
+	assert(html.includes('<strong>Alice</strong>'), html);
+	assert(html.includes('&lt;script&gt;'), html);
+	assert(!html.includes('<script>'), html);
+	assert(html.includes('<p>second line</p>'), html);
+});
+
 finish(suite.result());

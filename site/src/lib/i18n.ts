@@ -1,43 +1,22 @@
+import {
+  applyDocumentLocale,
+  detectSiteLocale,
+  getSiteLocaleFallbackChain,
+  type SiteLocale,
+} from "./locale";
 import type { I18nText, ManifestBinding } from "./site/types";
 
-export type Locale = "en" | "zh";
+export type Locale = SiteLocale;
 
-/** Updates `<html lang="...">` in the browser to match the active locale. */
+/** Updates `<html lang="..." dir="ltr|rtl">` in the browser to match the active locale. */
 export function syncDocumentLang(locale: Locale): void {
-  try {
-    if (typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.lang = locale;
-    }
-  } catch {
-    // non-browser environment
-  }
+  applyDocumentLocale(locale);
 }
 
-/** `?lang=zh|en` wins, then the browser language; the site content itself carries i18n maps. */
+/** `?lang=<bcp47>` wins, then path prefix, then browser language; site content carries i18n maps. */
 export function detectLocale(): Locale {
-  let detected: Locale = "en";
-  try {
-    const param = new URLSearchParams(window.location.search).get("lang");
-    if (param === "zh" || param === "en") {
-      detected = param;
-      syncDocumentLang(detected);
-      return detected;
-    }
-  } catch {
-    // no window.location (never in the browser)
-  }
-  try {
-    for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
-      const language = tag?.toLowerCase().split("-")[0];
-      if (language === "zh" || language === "en") {
-        detected = language;
-        break;
-      }
-    }
-  } catch {
-    // no navigator
-  }
-  syncDocumentLang(detected);
+  const detected = detectSiteLocale();
+  applyDocumentLocale(detected);
   return detected;
 }
 
@@ -134,12 +113,15 @@ const MESSAGES = {
     "err.rateLimitedDone": "You can try again now.",
     "err.signIn": "Your session has ended. Sign in again.",
     "err.forbidden": "You are not allowed to do this.",
+    "err.originRefused":
+      "This address cannot submit changes. Open the site from its primary URL and try again.",
     "err.notFound": "This record could not be found.",
     "err.tooLarge": "Too much data was sent. Shorten the text and try again.",
     "err.server": "Something went wrong on our side. Try again in a moment.",
     "err.network": "The request did not reach the server. Check your connection and try again.",
     "err.validation": "Some values were not accepted. Check the highlighted fields.",
     "err.constraint": "This change is not allowed by the rules of this list.",
+    "err.claimEmpty": "Your cart is empty. Add an item before placing an order.",
     "err.filter": "The list cannot be filtered by that field.",
     "err.generic": "The request failed. Try again, and tell the site owner if it keeps failing.",
     "err.details": "Details",
@@ -186,6 +168,43 @@ const MESSAGES = {
     "theme.cycle": "Theme: {mode}. Switch to {next}.",
     "list.failed": "The list could not be loaded.",
     "md.newTab": "(opens in a new tab)",
+    "footer.poweredBy": "Powered by Sylvode",
+    "record.count": "{count} records",
+    "record.gallery": "Images",
+    "record.details": "Details",
+    "record.backToList": "Back to {name}",
+    "login.visitorTab": "Sign in",
+    "login.registerTab": "Create account",
+    "login.operatorBadge": "Operator access",
+    "login.subtitle": "Sign in to view your orders and requests.",
+    "login.registerSubtitle": "Create a visitor account to track your orders and requests.",
+    "login.operatorSubtitle": "Sign in with your workspace operator credentials.",
+    "grid.search": "Search items...",
+    "grid.all": "All",
+    "grid.sortDefault": "Featured",
+    "grid.sortAsc": "Price: low to high",
+    "grid.sortDesc": "Price: high to low",
+    "grid.showing": "{count} items",
+    "grid.noMatches": "No items match your filters.",
+    "grid.reset": "Reset filters",
+    "grid.view": "View details",
+    "record.quickAdd": "Add to cart",
+    "record.quickSubmit": "Add {name}",
+    "record.quickAdded": "Added to cart",
+    "record.quickSubmitted": "Submitted",
+    "record.goToCart": "Go to cart",
+    "record.goToCheckout": "Checkout",
+    "record.signInToOrder": "Sign in or create an account to continue.",
+    "record.viewCreated": "Open record",
+    "record.qty": "Quantity",
+    "record.outOfStock": "Out of stock",
+    "addr.recipient": "Recipient",
+    "addr.phone": "Phone",
+    "addr.line1": "Street address",
+    "addr.city": "City",
+    "addr.region": "Province / State",
+    "addr.postcode": "Postal code",
+    "addr.country": "Country / Region",
   },
   zh: {
     "record.create": "新建记录",
@@ -277,12 +296,14 @@ const MESSAGES = {
     "err.rateLimitedDone": "现在可以重试了。",
     "err.signIn": "登录已失效，请重新登录。",
     "err.forbidden": "你没有执行此操作的权限。",
+    "err.originRefused": "当前访问域名或端口不允许提交写操作，请从站点主入口访问后重试。",
     "err.notFound": "找不到这条记录。",
     "err.tooLarge": "提交的内容过多，请缩短文字后重试。",
     "err.server": "服务器出了问题，请稍后再试。",
     "err.network": "请求没有到达服务器，请检查网络后重试。",
     "err.validation": "部分内容未被接受，请检查标出的字段。",
     "err.constraint": "此列表的规则不允许这项更改。",
+    "err.claimEmpty": "购物车为空，请先加入商品后再提交订单。",
     "err.filter": "此列表不能按该字段筛选。",
     "err.generic": "请求失败，请重试；如果持续失败，请联系站点管理员。",
     "err.details": "详情",
@@ -328,25 +349,83 @@ const MESSAGES = {
     "theme.cycle": "主题：{mode}。切换为{next}。",
     "list.failed": "列表加载失败。",
     "md.newTab": "（在新标签页打开）",
+    "footer.poweredBy": "由 Sylvode 驱动",
+    "record.count": "共 {count} 条记录",
+    "record.gallery": "图片预览",
+    "record.details": "详细信息",
+    "record.backToList": "返回{name}",
+    "login.visitorTab": "访客登录",
+    "login.registerTab": "注册账户",
+    "login.operatorBadge": "运营人员通道",
+    "login.subtitle": "登录以查看你的订单与提交记录。",
+    "login.registerSubtitle": "创建访客账户以跟踪你的订单与请求。",
+    "login.operatorSubtitle": "使用工作区运营人员凭据登录。",
+    "grid.search": "搜索商品名称或分类…",
+    "grid.all": "全部",
+    "grid.sortDefault": "默认排序",
+    "grid.sortAsc": "价格从低到高",
+    "grid.sortDesc": "价格从高到低",
+    "grid.showing": "共 {count} 件",
+    "grid.noMatches": "没有找到符合条件的商品。",
+    "grid.reset": "重置筛选",
+    "grid.view": "查看详情",
+    "record.quickAdd": "加入购物车",
+    "record.quickSubmit": "添加{name}",
+    "record.quickAdded": "已加入购物车",
+    "record.quickSubmitted": "已提交",
+    "record.goToCart": "前往购物车",
+    "record.goToCheckout": "直接去结算",
+    "record.signInToOrder": "请先登录或注册访客账号后再下单。",
+    "record.viewCreated": "查看详情",
+    "record.qty": "数量",
+    "record.outOfStock": "暂时缺货",
+    "addr.recipient": "收件人",
+    "addr.phone": "联系电话",
+    "addr.line1": "详细地址",
+    "addr.city": "城市",
+    "addr.region": "省 / 自治区 / 直辖市",
+    "addr.postcode": "邮政编码",
+    "addr.country": "国家 / 地区",
   },
 } as const;
 
 export type MessageKey = keyof (typeof MESSAGES)["en"];
+
+type MessageTable = Partial<Record<Locale, Record<string, string>>>;
+
+function lookupLocalized(table: MessageTable, locale: Locale, key: string): string | undefined {
+  for (const code of getSiteLocaleFallbackChain(locale)) {
+    const bucket = Object.hasOwn(table, code) ? table[code] : undefined;
+    if (bucket && Object.hasOwn(bucket, key)) {
+      return bucket[key];
+    }
+  }
+  const enBucket = Object.hasOwn(table, "en") ? table.en : undefined;
+  return enBucket && Object.hasOwn(enBucket, key) ? enBucket[key] : undefined;
+}
 
 export function translate(
   locale: Locale,
   key: MessageKey,
   values: Record<string, string | number> = {},
 ): string {
-  const template: string = MESSAGES[locale][key] ?? MESSAGES.en[key];
-  return template.replace(/\{(\w+)\}/g, (_all, name: string) => String(values[name] ?? ""));
+  const template: string =
+    lookupLocalized(MESSAGES as MessageTable, locale, key) ?? MESSAGES.en[key];
+  return template.replace(/\{(\w+)\}/g, (_all, name: string) =>
+    Object.hasOwn(values, name) ? String(values[name] ?? "") : "",
+  );
 }
 
 /** An i18n map or plain text of the site content, in the given locale. */
 export function pickText(value: string | I18nText | null | undefined, locale: string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
-  return value[locale] || value.en || Object.values(value).find(Boolean) || "";
+  if (Object.hasOwn(value, locale) && value[locale]) return value[locale];
+  for (const code of getSiteLocaleFallbackChain(locale)) {
+    if (Object.hasOwn(value, code) && value[code]) return value[code];
+  }
+  const enVal = Object.hasOwn(value, "en") ? value.en : undefined;
+  return enVal || Object.values(value).find(Boolean) || "";
 }
 
 /** Converts a snake_case or kebab-case identifier to readable Title Case. */
@@ -357,7 +436,7 @@ export function humanizeKey(key: string): string {
     .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
 }
 
-const KNOWN_BINDINGS: Record<Locale, Record<string, string>> = {
+const KNOWN_BINDINGS: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     products: "Products",
     product: "Product",
@@ -375,6 +454,10 @@ const KNOWN_BINDINGS: Record<Locale, Record<string, string>> = {
     requests: "Requests",
     invoices: "Invoices",
     shipments: "Shipments",
+    variant: "Variants",
+    variants: "Variants",
+    order_line: "Order lines",
+    shipment_event: "Shipment events",
   },
   zh: {
     products: "商品",
@@ -386,6 +469,10 @@ const KNOWN_BINDINGS: Record<Locale, Record<string, string>> = {
     carts: "购物车",
     cart_items: "购物车商品",
     categories: "分类",
+    variant: "规格",
+    variants: "规格",
+    order_line: "订单明细",
+    shipment_event: "物流动态",
     category: "分类",
     customers: "客户",
     reviews: "评价",
@@ -405,10 +492,10 @@ export function bindingLabel(
   const fromManifest = pickText(binding?.title, locale);
   if (fromManifest) return fromManifest;
   const key = binding?.key ?? fallbackKey;
-  return KNOWN_BINDINGS[locale][key] ?? KNOWN_BINDINGS.en[key] ?? humanizeKey(key);
+  return lookupLocalized(KNOWN_BINDINGS, locale, key) ?? humanizeKey(key);
 }
 
-const KNOWN_TRANSITIONS: Record<Locale, Record<string, string>> = {
+const KNOWN_TRANSITIONS: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     ship: "Ship",
     cancel: "Cancel",
@@ -447,10 +534,10 @@ const KNOWN_TRANSITIONS: Record<Locale, Record<string, string>> = {
 
 /** Localized label for a workflow transition key (never raw snake_case). */
 export function transitionLabel(key: string, locale: Locale): string {
-  return KNOWN_TRANSITIONS[locale][key] ?? KNOWN_TRANSITIONS.en[key] ?? humanizeKey(key);
+  return lookupLocalized(KNOWN_TRANSITIONS, locale, key) ?? humanizeKey(key);
 }
 
-const PAYMENT_STATUSES: Record<Locale, Record<string, string>> = {
+const PAYMENT_STATUSES: Partial<Record<Locale, Record<string, string>>> = {
   en: {
     none: "Unpaid",
     pending: "Pending payment",
@@ -471,5 +558,128 @@ const PAYMENT_STATUSES: Record<Locale, Record<string, string>> = {
 
 /** Localized label for a payment status value. */
 export function paymentStatusLabel(status: string, locale: Locale): string {
-  return PAYMENT_STATUSES[locale][status] ?? PAYMENT_STATUSES.en[status] ?? humanizeKey(status);
+  return lookupLocalized(PAYMENT_STATUSES, locale, status) ?? humanizeKey(status);
+}
+
+export type SemanticTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+const STATUS_TONES: Record<string, SemanticTone> = {
+  pending: "warning",
+  unpaid: "warning",
+  awaiting_payment: "warning",
+  draft: "neutral",
+  open: "info",
+  processing: "info",
+  packed: "info",
+  preparing: "info",
+  paid: "success",
+  succeeded: "success",
+  confirmed: "success",
+  completed: "success",
+  delivered: "success",
+  active: "success",
+  approved: "success",
+  published: "success",
+  in_stock: "success",
+  shipped: "info",
+  in_transit: "info",
+  dispatched: "info",
+  cancelled: "danger",
+  canceled: "danger",
+  failed: "danger",
+  expired: "danger",
+  rejected: "danger",
+  void: "danger",
+  out_of_stock: "danger",
+  refunded: "neutral",
+  archived: "neutral",
+  closed: "neutral",
+  none: "neutral",
+};
+
+const STATUS_LABELS: Partial<Record<Locale, Record<string, string>>> = {
+  en: {
+    pending: "Pending",
+    unpaid: "Unpaid",
+    awaiting_payment: "Awaiting payment",
+    draft: "Draft",
+    open: "Open",
+    processing: "Processing",
+    packed: "Packed",
+    preparing: "Preparing",
+    paid: "Paid",
+    succeeded: "Paid",
+    confirmed: "Confirmed",
+    completed: "Completed",
+    delivered: "Delivered",
+    active: "Active",
+    approved: "Approved",
+    published: "Published",
+    in_stock: "In stock",
+    shipped: "Shipped",
+    in_transit: "In transit",
+    dispatched: "Dispatched",
+    cancelled: "Cancelled",
+    canceled: "Cancelled",
+    failed: "Failed",
+    expired: "Expired",
+    rejected: "Rejected",
+    void: "Void",
+    out_of_stock: "Out of stock",
+    refunded: "Refunded",
+    archived: "Archived",
+    closed: "Closed",
+    none: "None",
+  },
+  zh: {
+    pending: "待处理",
+    unpaid: "未支付",
+    awaiting_payment: "待支付",
+    draft: "草稿",
+    open: "进行中",
+    processing: "处理中",
+    packed: "已打包",
+    preparing: "备货中",
+    paid: "已支付",
+    succeeded: "已支付",
+    confirmed: "已确认",
+    completed: "已完成",
+    delivered: "已送达",
+    active: "启用",
+    approved: "已批准",
+    published: "已发布",
+    in_stock: "有货",
+    shipped: "已发货",
+    in_transit: "运输中",
+    dispatched: "已发出",
+    cancelled: "已取消",
+    canceled: "已取消",
+    failed: "失败",
+    expired: "已超时",
+    rejected: "已拒绝",
+    void: "已作废",
+    out_of_stock: "缺货",
+    refunded: "已退款",
+    archived: "已归档",
+    closed: "已关闭",
+    none: "无",
+  },
+};
+
+/** Semantic badge tone for a known status/workflow value, or `null` if not a recognized status. */
+export function statusBadgeTone(value: string): SemanticTone | null {
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return Object.hasOwn(STATUS_TONES, normalized) ? (STATUS_TONES[normalized] ?? null) : null;
+}
+
+/** Localized display label for a status value (falls back to humanized text). */
+export function statusLabel(value: string, locale: Locale): string {
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return lookupLocalized(STATUS_LABELS, locale, normalized) ?? humanizeKey(value);
 }

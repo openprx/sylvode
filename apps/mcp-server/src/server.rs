@@ -1077,6 +1077,7 @@ impl McpServer {
             "form_records.get" => tools::forms::get_form_record(&self.client, args).await,
             "form_records.create" => tools::forms::create_form_record(&self.client, args).await,
             "form_records.update" => tools::forms::update_form_record(&self.client, args).await,
+            "form_records.transition" => tools::forms::transition_form_record(&self.client, args).await,
             "form_records.link" => tools::forms::link_form_record(&self.client, args).await,
             "form_records.relation_targets" => tools::forms::list_form_relation_targets(&self.client, args).await,
             "form_records.children" => tools::forms::list_form_record_children(&self.client, args).await,
@@ -1233,6 +1234,24 @@ impl McpServer {
             "flow.trash.list" => tools::flow_social::list_trash(&self.client, args).await,
             "objects.purge" => tools::flow_social::purge_object(&self.client, args).await,
             "flow.mentions.list" => tools::flow_social::list_mention_candidates(&self.client, args).await,
+
+            // Composable Spaces, Mounts & Links
+            "spaces.list" => tools::spaces::list_spaces(&self.client, args).await,
+            "spaces.create" => tools::spaces::create_space(&self.client, args).await,
+            "spaces.update" => tools::spaces::update_space(&self.client, args).await,
+            "spaces.delete" => tools::spaces::delete_space(&self.client, args).await,
+            "spaces.apply_preset" => tools::spaces::apply_preset(&self.client, args).await,
+            "mounts.create" => tools::spaces::create_mount(&self.client, args).await,
+            "mounts.update" => tools::spaces::update_mount(&self.client, args).await,
+            "mounts.delete" => tools::spaces::delete_mount(&self.client, args).await,
+            "links.list" => tools::spaces::list_links(&self.client, args).await,
+            "links.create" => tools::spaces::create_link(&self.client, args).await,
+            "links.delete" => tools::spaces::delete_link(&self.client, args).await,
+
+            // Stage 3 Atomic App Assembly (`sv.assembly.v1`)
+            "assembly.propose" => tools::assembly::propose_assembly(&self.client, args).await,
+            "assembly.list" => tools::assembly::list_assemblies(&self.client, args).await,
+            "assembly.commit" => tools::assembly::commit_assembly(&self.client, args).await,
 
             _ => CallToolResult::error(format!("Unknown tool: {name}")),
         }

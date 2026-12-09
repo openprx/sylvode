@@ -4,6 +4,8 @@
 //! management packages build on: secrets, the scope vocabulary, typed errors, access-token
 //! validation, grant revocation, audit records, rate limiting and the metadata documents.
 
+pub mod action_token;
+pub mod actions;
 pub mod audit;
 pub mod authorize;
 pub mod delegated;

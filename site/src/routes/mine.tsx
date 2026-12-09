@@ -1,11 +1,12 @@
 import { useParams } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
+import { LayoutGrid, Plus, Table as TableIcon } from "lucide";
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { FieldInput } from "../components/field-input";
-import type { ListStatus } from "../components/list-state";
+import { EmptyState, type ListStatus } from "../components/list-state";
 import { PageTitle } from "../components/page-title";
 import { RecordTable } from "../components/record-table";
-import { Button, Input, NativeSelect } from "../components/ui";
+import { Badge, Button, Icon, Input, NativeSelect } from "../components/ui";
 import { routeHref, useAppNavigate, withBase } from "../lib/base";
 import { failureMessage, failureOf } from "../lib/errors";
 import { changeFilter } from "../lib/fields/commerce";
@@ -84,84 +85,135 @@ function Mine(props: {
   };
 
   const pages = () => Math.max(Math.ceil((result()?.total ?? 0) / PER_PAGE), 1);
+  const filterableFields = () => fields().filter((f) => audience?.filter_fields?.includes(f.key));
+  const showViewToggle = () => !fields().some((field) => field.type === "image");
 
   return (
-    <section class="flex flex-col gap-4" data-view={props.mine ? "mine" : "list"}>
-      <Show
-        when={props.grouped}
-        fallback={
-          <>
-            <PageTitle title={title()} />
-            <h1 class="text-page font-semibold m-0">{title()}</h1>
-          </>
-        }
-      >
-        <h2 class="text-title font-semibold m-0">{title()}</h2>
-      </Show>
-      <Show when={info?.visitor.can_submit ?? info?.visitor.submit_fields.length}>
-        <a href={withBase(`/records/${props.binding}/new`)}>{site.t("record.create")}</a>
-      </Show>
+    <section class="flex flex-col gap-5" data-view={props.mine ? "mine" : "list"}>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-wrap items-center gap-3">
+          <Show
+            when={props.grouped}
+            fallback={
+              <>
+                <PageTitle title={title()} />
+                <h1 class="m-0 text-page font-semibold tracking-tight text-text">{title()}</h1>
+              </>
+            }
+          >
+            <h2 class="m-0 text-title font-semibold tracking-tight text-text">{title()}</h2>
+          </Show>
+          <Show when={status() === "ready" && result() !== null}>
+            <Badge tone="neutral" class="tabular-nums">
+              {site.t("record.count", { count: result()?.total ?? 0 })}
+            </Badge>
+          </Show>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Show when={showViewToggle() && audience?.read_fields.length}>
+            <div class="inline-flex rounded-lg border border-line bg-surface p-0.5">
+              <button
+                type="button"
+                aria-pressed={!cards() ? "true" : "false"}
+                onClick={() => setCards(false)}
+                class={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-meta font-medium transition-colors ${
+                  !cards()
+                    ? "bg-surface-white text-text shadow-card"
+                    : "bg-transparent text-secondary hover:text-text"
+                }`}
+              >
+                <Icon icon={TableIcon} size={14} />
+                {site.t("record.table")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={cards() ? "true" : "false"}
+                onClick={() => setCards(true)}
+                class={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border-0 px-2.5 text-meta font-medium transition-colors ${
+                  cards()
+                    ? "bg-surface-white text-text shadow-card"
+                    : "bg-transparent text-secondary hover:text-text"
+                }`}
+              >
+                <Icon icon={LayoutGrid} size={14} />
+                {site.t("record.cards")}
+              </button>
+            </div>
+          </Show>
+          <Show when={info?.visitor.can_submit ?? info?.visitor.submit_fields.length}>
+            <a
+              href={withBase(`/records/${props.binding}/new`)}
+              class="inline-flex h-[var(--rf-control-height)] items-center gap-1.5 rounded-button bg-primary px-4 text-button font-medium text-on-primary no-underline transition-opacity hover:opacity-90"
+            >
+              <Icon icon={Plus} size={16} />
+              {site.t("record.create")}
+            </a>
+          </Show>
+        </div>
+      </div>
+
       <Show
         when={audience?.read_fields.length}
-        fallback={<p class="text-secondary m-0">{site.t("mine.none")}</p>}
+        fallback={<EmptyState message={site.t("mine.none")} />}
       >
-        <form
-          class="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void load(1);
-          }}
-        >
-          <For each={fields().filter((f) => audience?.filter_fields?.includes(f.key))}>
-            {(f) =>
-              ["number", "amount", "integer", "date"].includes(f.type) ? (
-                <For each={["min", "max"] as const}>
-                  {(bound) => (
-                    <Input
-                      label={site.t(bound === "min" ? "record.min" : "record.max", {
-                        field: f.label,
-                      })}
-                      type={f.type === "date" ? "date" : "number"}
-                      step="any"
-                      value={filters()[bound]?.[f.key] ?? ""}
-                      onChange={(v) => filter(bound, f.key, v)}
+        <Show when={filterableFields().length > 0}>
+          <form
+            class="grid grid-cols-1 gap-3 rounded-xl border border-line bg-surface-white p-4 shadow-card sm:flex sm:flex-wrap sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void load(1);
+            }}
+          >
+            <For each={filterableFields()}>
+              {(f) =>
+                ["number", "amount", "integer", "date"].includes(f.type) ? (
+                  <For each={["min", "max"] as const}>
+                    {(bound) => (
+                      <Input
+                        class="sm:w-44"
+                        label={site.t(bound === "min" ? "record.min" : "record.max", {
+                          field: f.label,
+                        })}
+                        type={f.type === "date" ? "date" : "number"}
+                        step="any"
+                        value={filters()[bound]?.[f.key] ?? ""}
+                        onChange={(v) => filter(bound, f.key, v)}
+                      />
+                    )}
+                  </For>
+                ) : f.type === "boolean" ? (
+                  <NativeSelect
+                    class="sm:w-44"
+                    label={f.label}
+                    emptyLabel={site.t("form.noneOption")}
+                    options={[
+                      { value: "true", label: site.t("common.yes") },
+                      { value: "false", label: site.t("common.no") },
+                    ]}
+                    value={filters().filter?.[f.key] ?? ""}
+                    onChange={(v) => filter("filter", f.key, v)}
+                  />
+                ) : (
+                  <div class="sm:min-w-44">
+                    <FieldInput
+                      field={{
+                        ...f,
+                        type: f.type === "multi_select" ? "single_select" : f.type,
+                        required: false,
+                        cardinality: "one",
+                      }}
+                      value={filters().filter?.[f.key]}
+                      onChange={(v) => filter("filter", f.key, v)}
                     />
-                  )}
-                </For>
-              ) : f.type === "boolean" ? (
-                <NativeSelect
-                  label={f.label}
-                  emptyLabel={site.t("form.noneOption")}
-                  options={[
-                    { value: "true", label: site.t("common.yes") },
-                    { value: "false", label: site.t("common.no") },
-                  ]}
-                  value={filters().filter?.[f.key] ?? ""}
-                  onChange={(v) => filter("filter", f.key, v)}
-                />
-              ) : (
-                <FieldInput
-                  field={{
-                    ...f,
-                    type: f.type === "multi_select" ? "single_select" : f.type,
-                    required: false,
-                    cardinality: "one",
-                  }}
-                  value={filters().filter?.[f.key]}
-                  onChange={(v) => filter("filter", f.key, v)}
-                />
-              )
-            }
-          </For>
-          <Show when={audience?.filter_fields?.length}>
-            <Button type="submit">{site.t("record.filter")}</Button>
-          </Show>
-          <Show when={!fields().some((field) => field.type === "image")}>
-            <Button type="button" variant="secondary" onClick={() => setCards(!cards())}>
-              {site.t(cards() ? "record.table" : "record.cards")}
+                  </div>
+                )
+              }
+            </For>
+            <Button type="submit" class="sm:self-end">
+              {site.t("record.filter")}
             </Button>
-          </Show>
-        </form>
+          </form>
+        </Show>
         <RecordTable
           cards={cards()}
           binding={props.binding}
@@ -177,26 +229,28 @@ function Mine(props: {
           actionLabel={site.t("record.open")}
         />
         <Show when={pages() > 1}>
-          <div class="flex items-center gap-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page() <= 1}
-              onClick={() => void load(page() - 1)}
-            >
-              {site.t("op.prev")}
-            </Button>
-            <span class="text-secondary text-small">
+          <div class="flex items-center justify-between gap-3 pt-1">
+            <span class="tabular-nums text-small text-secondary">
               {site.t("op.page", { page: page(), pages: pages() })}
             </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page() >= pages()}
-              onClick={() => void load(page() + 1)}
-            >
-              {site.t("op.next")}
-            </Button>
+            <div class="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page() <= 1}
+                onClick={() => void load(page() - 1)}
+              >
+                {site.t("op.prev")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page() >= pages()}
+                onClick={() => void load(page() + 1)}
+              >
+                {site.t("op.next")}
+              </Button>
+            </div>
           </div>
         </Show>
       </Show>

@@ -182,6 +182,7 @@ async fn check_outcomes(s: &AppState, u: Uuid, other: Uuid, paid: Uuid, sku: Uui
     let refund = crate::routes::form::transition_form_record(
         State(s.clone()),
         Extension(claims_for(u)),
+        None,
         Path((paid, "refund".to_owned())),
     );
     session(u).scope(Box::pin(refund)).await.unwrap();

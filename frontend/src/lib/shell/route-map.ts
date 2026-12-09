@@ -9,6 +9,8 @@ export interface RouteContext {
 	workspaceId: string | null;
 	/** From `.../projects/{p}/...` (or the legacy `/projects/{p}/...`). */
 	projectId: string | null;
+	/** From `.../projects/{p}/issues/{i}`. */
+	issueId: string | null;
 	/** `?form=` on the forms route. */
 	formId: string | null;
 	flowObjectId: string | null;
@@ -52,6 +54,9 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 	if (inWorkspace && wsSection === 'projects' && segs[3]) projectId = segs[3];
 	else if (segs[0] === 'projects' && segs[1]) projectId = segs[1];
 
+	const issueId =
+		inWorkspace && wsSection === 'projects' && segs[4] === 'issues' && segs[5] ? segs[5] : null;
+
 	const formId =
 		inWorkspace && wsSection === 'projects' && segs[4] === 'forms'
 			? url.searchParams.get('form')
@@ -65,7 +70,7 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 			flowObjectId = flowSegs[0];
 	}
 
-	const base = { workspaceId, projectId, formId, flowObjectId };
+	const base = { workspaceId, projectId, issueId, formId, flowObjectId };
 	const inSettings = (s: RouteContext['settings']): RouteContext => ({
 		destination: null,
 		settings: s,
@@ -78,7 +83,7 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 	});
 
 	if (inWorkspace && wsSection === 'projects' && segs[4] === 'settings')
-		return inSettings(settings('project', segs[5] ?? 'plugins'));
+		return inSettings(settings('project', segs[5] ?? 'general'));
 	if (inWorkspace && wsSection === 'settings')
 		return inSettings(
 			settings(
@@ -104,7 +109,8 @@ export function resolveRoute(url: URL, routeId: string | null = null): RouteCont
 	if (segs[0] === 'flow' || segs[0] === 'shared-blocks' || (inWorkspace && wsSection === 'flow'))
 		return inDestination('flow');
 	if (
-		(inWorkspace && (wsSection === 'projects' || wsSection === 'milestones')) ||
+		(inWorkspace &&
+			(wsSection === 'projects' || wsSection === 'milestones' || wsSection === 'spaces')) ||
 		segs[0] === 'projects'
 	)
 		return inDestination('projects');

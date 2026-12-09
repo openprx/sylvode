@@ -1,5 +1,16 @@
 {
 	"inbound": {
+		"hub": {
+			"title": "Alert Intake & Rules",
+			"description": "Receive events from external monitoring or security systems and route them into work items or bot tasks.",
+			"tabsLabel": "Alert intake sections",
+			"step1Title": "Create inbound source",
+			"step1Body": "Generate a webhook endpoint, token, and signing secret",
+			"step2Title": "Configure alert rules",
+			"step2Body": "Match event kinds and severity to automated actions",
+			"step3Title": "Open & respond",
+			"step3Body": "Create alert work items, notify members, or dispatch bots"
+		},
 		"forbidden": "Only workspace owners and admins can manage this project's alert sources and rules.",
 		"disabledOnServer": "Inbound events are switched off on this server ([inbound] enabled = false). Sources can be prepared, but every event is refused until an administrator switches it on.",
 		"sources": {

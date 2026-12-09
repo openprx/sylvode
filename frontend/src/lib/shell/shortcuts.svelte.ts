@@ -8,14 +8,16 @@ import {
 	type StorageLike
 } from './storage';
 
-export type ShortcutKind = 'project' | 'form' | 'flow-page' | 'view' | 'governance';
+export type ShortcutKind = 'project' | 'form' | 'issue' | 'flow-page' | 'view' | 'governance';
 
 export interface Shortcut {
 	/** Stable: `${kind}:${objectId}` ('governance:governance'). */
 	id: string;
 	kind: ShortcutKind;
-	/** Cached display name, refreshed when the object is seen again. */
+	/** Cached short display name shown in the rail tile. */
 	label: string;
+	/** Optional richer hover tooltip (e.g. `KEY-12 · Full issue title`). */
+	tooltip?: string;
 	/** In-app path. */
 	href: string;
 	workspaceId?: string;
@@ -38,12 +40,20 @@ export const MAX_SHORTCUTS = 8;
 export const SHORTCUT_UNAVAILABLE_REASON = 'shell.shortcuts.unavailable';
 export const SHORTCUT_FULL_REASON = 'shell.shortcuts.full';
 
-const KINDS: readonly ShortcutKind[] = ['project', 'form', 'flow-page', 'view', 'governance'];
+const KINDS: readonly ShortcutKind[] = [
+	'project',
+	'form',
+	'issue',
+	'flow-page',
+	'view',
+	'governance'
+];
 
 /** Glyph (Lucide) of each shortcut kind. */
 export const SHORTCUT_GLYPHS: Record<ShortcutKind, string> = {
 	project: 'folder',
 	form: 'table-2',
+	issue: 'circle-dot',
 	'flow-page': 'file-text',
 	view: 'layout-list',
 	governance: 'landmark'
@@ -79,6 +89,7 @@ function parseShortcut(raw: unknown): Shortcut | null {
 		id: r.id,
 		kind,
 		label: r.label.slice(0, 200),
+		tooltip: optionalString(r.tooltip)?.slice(0, 240),
 		href,
 		workspaceId: optionalString(r.workspaceId),
 		projectId: optionalString(r.projectId),
@@ -202,15 +213,23 @@ export class RailShortcuts {
 		return { ok: true, added: true };
 	}
 
-	/** Updates the cached label and href of a shortcut seen again. */
-	refresh(shortcut: Pick<Shortcut, 'id' | 'label' | 'href'>): void {
+	/** Updates the cached label, tooltip and href of a shortcut seen again. */
+	refresh(shortcut: Pick<Shortcut, 'id' | 'label' | 'href' | 'tooltip'>): void {
 		const href = safeInAppPath(shortcut.href);
 		const index = this.items.findIndex((item) => item.id === shortcut.id);
 		if (index < 0 || !href) return;
 		const current = this.items[index];
-		if (current.label === shortcut.label && current.href === href) return;
+		const nextTooltip = shortcut.tooltip?.slice(0, 240);
+		if (
+			current.label === shortcut.label &&
+			current.href === href &&
+			current.tooltip === nextTooltip
+		)
+			return;
 		this.items = this.items.map((item, i) =>
-			i === index ? { ...item, label: shortcut.label.slice(0, 200), href } : item
+			i === index
+				? { ...item, label: shortcut.label.slice(0, 200), tooltip: nextTooltip, href }
+				: item
 		);
 		this.persist();
 	}

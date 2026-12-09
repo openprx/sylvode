@@ -48,6 +48,15 @@ test('actual Svelte public-child rendering never resolves a private URL, fetches
 		encodeURIComponent(
 			'export function resolve(){throw new Error("A redacted public child must not resolve a private route")}'
 		);
+	const deniedHref =
+		'data:text/javascript,' +
+		encodeURIComponent(
+			'export function flowObjectHref(){throw new Error("A redacted public child must not resolve a private route")}'
+		);
+	const pageStub =
+		'data:text/javascript,' + encodeURIComponent('export const page = { params: {} };');
+	const iconStub =
+		'data:text/javascript,' + encodeURIComponent('export default function Icon() {}');
 	code = code.replace(
 		/from (["'])([^"']+)\1/g,
 		(_all, quote, path) =>
@@ -55,11 +64,17 @@ test('actual Svelte public-child rendering never resolves a private URL, fetches
 			quote +
 			(path === '$app/paths'
 				? denied
-				: path === 'svelte-i18n'
-					? new URL('../src/lib/i18n/svelte-i18n.ts', import.meta.url).href
-					: path === '#lib/api/flow.js'
-						? new URL('../src/lib/api/flow.ts', import.meta.url).href
-						: import.meta.resolve(path)) +
+				: path === '$app/state'
+					? pageStub
+					: path === '#lib/flow/href.js'
+						? deniedHref
+						: path.startsWith('@lucide/svelte')
+							? iconStub
+							: path === 'svelte-i18n'
+								? new URL('../src/lib/i18n/svelte-i18n.ts', import.meta.url).href
+								: path === '#lib/api/flow.js'
+									? new URL('../src/lib/api/flow.ts', import.meta.url).href
+									: import.meta.resolve(path)) +
 			quote
 	);
 	const component = (

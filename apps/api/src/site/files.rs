@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use axum::{
     Extension,
     extract::{Path, State},
-    http::HeaderMap,
+    http::{HeaderMap, HeaderValue, header},
     response::Response,
 };
 use platform::app::AppState;
@@ -39,6 +39,42 @@ pub(super) struct Galleries {
 }
 
 impl Galleries {
+    /// Pre-resolves all `multiple` gallery fields across a page of records in one SQL query,
+    /// eliminating per-record N+1 lookups into `upload_objects`.
+    pub(super) async fn preload_multiple(
+        &mut self,
+        db: &impl ConnectionTrait,
+        form: &FormResponse,
+        rows: &[(Uuid, &Value)],
+    ) -> Result<(), ApiError> {
+        if self.multiple.is_empty() || rows.is_empty() {
+            return Ok(());
+        }
+        let mut refs: Vec<(Uuid, String, &Value)> = Vec::with_capacity(rows.len() * self.multiple.len());
+        for (record_id, values) in rows {
+            for key in &self.multiple {
+                refs.push((*record_id, key.clone(), values.get(key).unwrap_or(&Value::Null)));
+            }
+        }
+        let raw_values: Vec<&Value> = refs.iter().map(|(_, _, v)| *v).collect();
+        let resolved = crate::forms::gallery::resolve_batch(db, form, &raw_values).await?;
+        for ((record_id, field_key, _), maybe_images) in refs.into_iter().zip(resolved) {
+            let files: Vec<ImageFile> = maybe_images
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(image, key)| ImageFile {
+                    key,
+                    file_id: image.file_id,
+                    name: image.name,
+                    width: Some(u64::from(image.width)),
+                    height: Some(u64::from(image.height)),
+                })
+                .collect();
+            self.images.insert((record_id, field_key), files);
+        }
+        Ok(())
+    }
+
     pub(super) async fn project(
         &mut self,
         db: &impl ConnectionTrait,
@@ -51,7 +87,11 @@ impl Galleries {
             values[key] = json!(files);
         }
         for key in &self.multiple {
-            values[key] = json!(measured_files(db, form, &values[key]).await?);
+            if let Some(files) = self.images.remove(&(record, key.clone())) {
+                values[key] = json!(files);
+            } else {
+                values[key] = json!(measured_files(db, form, &values[key]).await?);
+            }
         }
         Ok(())
     }
@@ -173,5 +213,9 @@ pub async fn download(
             .await
             .map_err(hide_missing)?;
     tx.commit().await?;
-    image.response(&state).await.map_err(hide_missing)
+    let mut response = image.response(&state).await.map_err(hide_missing)?;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
+    Ok(response)
 }

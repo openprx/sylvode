@@ -261,12 +261,13 @@ test('export a workspace package, import it into another workspace with a projec
 	await expect(wizard.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
 
 	await uploadAndPreview(page, packagePath, mapping);
+	await wizard.locator('details summary', { hasText: 'Technical details' }).click();
 	await expect(wizard.getByTestId('flow-import-preview-sha')).toHaveText(checksum);
 	await expect(wizard.getByTestId('flow-import-preview-objects')).toHaveText('2');
 	const manifest = wizard.getByTestId('flow-import-manifest');
 	await expect(manifest.getByTestId('flow-import-manifest-objects')).toHaveText('2');
 	await expect(manifest.getByTestId('flow-import-manifest-documents')).toHaveText('2');
-	await expect(manifest.getByTestId('flow-import-manifest-schema')).toHaveText(
+	await expect(wizard.getByTestId('flow-import-manifest-schema')).toHaveText(
 		'sylvode.flow.export-package.v1'
 	);
 	await expect(manifest.getByTestId('flow-import-manifest-project')).toHaveText([
@@ -277,6 +278,7 @@ test('export a workspace package, import it into another workspace with a projec
 	await expect(wizard.getByTestId('flow-import-expiry')).toHaveText(/^(29|30):\d\d$/);
 	await wizard.getByRole('button', { name: 'Next', exact: true }).click();
 	await expect(wizard.getByTestId('flow-import-step')).toHaveText('Step 5 of 5: Confirm');
+	await wizard.locator('details summary', { hasText: 'Technical details' }).click();
 	await expect(wizard.getByTestId('flow-import-confirm-hash')).toHaveValue(checksum);
 	const importButton = wizard.getByRole('button', {
 		name: 'Import',

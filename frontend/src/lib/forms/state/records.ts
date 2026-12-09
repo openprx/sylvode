@@ -108,9 +108,8 @@ export class RecordsController extends FormsController {
 					source: { type: 'web' }
 				});
 
-		this.s.recordSubmitting = false;
-
 		if (response.code !== 0 || !response.data) {
+			this.s.recordSubmitting = false;
 			this.showRefusal(
 				response,
 				(errors) => (this.s.recordFieldErrors = errors),
@@ -125,21 +124,28 @@ export class RecordsController extends FormsController {
 
 		this.s.recordFieldErrors = {};
 
+		let savedRecord = response.data;
+
 		if (!wasEditing) {
-			await this.createParentChildLinksFromRelationFields(response.data, values);
+			await this.createParentChildLinksFromRelationFields(savedRecord, values);
+			const withAttachments =
+				await this.fp.attachments.uploadPendingAttachmentsForRecord(savedRecord);
+			if (withAttachments) savedRecord = withAttachments;
 		}
 
+		this.s.recordSubmitting = false;
+
 		this.s.records = this.s.editingRecordId
-			? this.s.records.map((record) => (record.id === response.data?.id ? response.data : record))
-			: [response.data, ...this.s.records.filter((r) => r.id !== response.data?.id)];
+			? this.s.records.map((record) => (record.id === savedRecord.id ? savedRecord : record))
+			: [savedRecord, ...this.s.records.filter((r) => r.id !== savedRecord.id)];
 
 		this.s.filterPreviewRecords = this.s.editingRecordId
 			? this.s.filterPreviewRecords.map((record) =>
-					record.id === response.data?.id ? response.data : record
+					record.id === savedRecord.id ? savedRecord : record
 				)
-			: [response.data, ...this.s.filterPreviewRecords.filter((r) => r.id !== response.data?.id)];
+			: [savedRecord, ...this.s.filterPreviewRecords.filter((r) => r.id !== savedRecord.id)];
 
-		this.s.selectedRecord = response.data;
+		this.s.selectedRecord = savedRecord;
 		this.s.editingRecordId = null;
 		this.s.recordEditorOpen = false;
 		if (this.s.panelRecordId)
@@ -362,6 +368,7 @@ export class RecordsController extends FormsController {
 		this.s.editingRecordId = null;
 		this.s.selectedRecord = null;
 		this.s.recordAttachments = [];
+		this.s.pendingAttachments = {};
 		this.resetRecordDraft();
 		this.s.activeMode = 'data';
 		this.s.recordEditorOpen = true;
@@ -431,6 +438,7 @@ export class RecordsController extends FormsController {
 		this.s.recordDraft = next;
 		this.s.recordTitle = '';
 		this.s.recordFieldErrors = {};
+		this.s.pendingAttachments = {};
 		this.s.formsSessionRecordVersion = null;
 		this.fp.session.cleanFormsGroup('record');
 	};

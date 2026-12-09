@@ -47,5 +47,228 @@
 			"domain": "Enter a domain.",
 			"duplicate": "This member is already a vetoer in this domain."
 		}
+	},
+	"governanceUi": {
+		"overview": {
+			"newProposal": "New proposal"
+		},
+		"proposals": {
+			"searchPlaceholder": "Search by title, domain, or author...",
+			"allProjects": "All projects",
+			"authorFallback": "Member",
+			"clearFilters": "Reset filters",
+			"sortLabel": "Sort by"
+		},
+		"countdown": {
+			"days": "{value}d",
+			"hours": "{value}h",
+			"minutes": "{value}m"
+		},
+		"tabs": {
+			"label": "Proposal sections",
+			"overview": "Overview",
+			"discussion": "Discussion ({count})",
+			"impactReview": "Impact review",
+			"chain": "Decision chain & records"
+		},
+		"detail": {
+			"finalOutcome": "Outcome",
+			"myVote": "Your vote: {choice}",
+			"decisionRecorded": "Formal decision recorded",
+			"viewFullReview": "Full review page",
+			"viewFullChain": "Full chain page",
+			"commentTypes": {
+				"general": "General",
+				"support": "Support",
+				"concern": "Concern",
+				"objection": "Objection",
+				"amendment": "Amendment"
+			},
+			"issueStates": {
+				"backlog": "Backlog",
+				"todo": "To do",
+				"open": "Open",
+				"in_progress": "In progress",
+				"in_review": "In review",
+				"done": "Done",
+				"completed": "Completed",
+				"closed": "Closed",
+				"cancelled": "Cancelled",
+				"canceled": "Cancelled"
+			}
+		},
+		"review": {
+			"ratingUnselected": "Not rated / Select",
+			"ratings": {
+				"S": "S - Exceeded expectations",
+				"A": "A - Achieved goals",
+				"B": "B - Mostly achieved",
+				"C": "C - Partially achieved",
+				"F": "F - Not achieved"
+			},
+			"goals": {
+				"empty": "No goals added yet. Click \"Add goal\" above to track expected outcomes.",
+				"add": "Add goal",
+				"namePlaceholder": "Goal title (e.g. Reduce API latency by 30%)",
+				"notePlaceholder": "Notes or verification outcome (optional)",
+				"remove": "Remove",
+				"status": {
+					"achieved": "Achieved",
+					"partial": "Partially achieved",
+					"in_progress": "In progress",
+					"not_achieved": "Not achieved"
+				},
+				"rawJsonSummary": "Advanced: Edit raw JSON",
+				"rawJsonHint": "Use only if you need custom fields; click Apply JSON to sync back to the list above.",
+				"applyRawJson": "Apply JSON",
+				"rawJsonApplied": "Goal list synced from JSON"
+			}
+		},
+		"chain": {
+			"noLinkedIssuesNotice": "No work items are linked yet. Recorded governance progress, votes, and timeline are shown below.",
+			"voterFallback": "Voter",
+			"actorFallback": "System",
+			"decisionResult": {
+				"approved": "Approved",
+				"rejected": "Rejected",
+				"vetoed": "Vetoed",
+				"tie": "Tie",
+				"pending": "Pending",
+				"expired": "Expired"
+			},
+			"eventType": {
+				"proposal_created": "Proposal created",
+				"proposal_submitted": "Submitted for discussion",
+				"voting_started": "Voting started",
+				"voting_ended": "Voting ended",
+				"proposal_archived": "Proposal archived",
+				"decision_approved": "Decision approved",
+				"decision_rejected": "Decision rejected",
+				"decision_vetoed": "Decision vetoed",
+				"comment": "Comment posted",
+				"vote": "Vote cast",
+				"issue_linked": "Work item linked",
+				"review_scheduled": "Review scheduled",
+				"review_completed": "Review completed",
+				"veto_event": "Veto exercised",
+				"veto_escalation_started": "Veto escalated",
+				"appeal_created": "Appeal filed",
+				"appeal_pending": "Appeal pending",
+				"appeal_accepted": "Appeal accepted",
+				"appeal_rejected": "Appeal rejected",
+				"trust_score_updated": "Trust score updated"
+			},
+			"linkType": {
+				"follow_up": "Follow-up",
+				"remediation": "Remediation",
+				"derived": "Derived",
+				"improvement": "Improvement",
+				"feedback": "Review feedback",
+				"revision": "Revision"
+			}
+		},
+		"templates": {
+			"editingBadge": "Editing",
+			"defaultTitle": "Default proposal title",
+			"defaultTitlePlaceholder": "e.g. [Architecture] ...",
+			"defaultDomains": "Default domains",
+			"defaultDomainsPlaceholder": "Comma-separated domains, e.g. architecture, security",
+			"bodyTemplate": "Body template (Markdown)",
+			"bodyTemplatePlaceholder": "## Context\n\n## Proposal\n\n## Expected outcomes",
+			"advancedJson": "Advanced: View / edit raw JSON",
+			"applyJson": "Sync to form",
+			"jsonApplied": "Template fields synced from raw JSON"
+		},
+		"impactList": {
+			"proposalFallback": "Proposal",
+			"projectLabel": "Project",
+			"projectFallback": "Project"
+		},
+		"analytics": {
+			"hoursValue": "{value}h",
+			"emptyByTypeTitle": "No decisions by type yet",
+			"emptyByTypeDesc": "There are no completed decision records in the selected filter range.",
+			"emptyByDomainTitle": "No decisions by domain yet",
+			"emptyByDomainDesc": "Pass rates by domain will appear once proposals with domains reach a decision."
+		},
+		"trust": {
+			"allProjects": "All projects",
+			"globalDomain": "Global",
+			"memberFallback": "Member",
+			"projectFallback": "Project",
+			"backToBoard": "← Back to Trust Board",
+			"relatedAppealsTitle": "Related appeals",
+			"profileTitle": "{name}'s Trust Profile",
+			"profileSubtitle": "Trust scores, voting weight, and appeals across projects and domains"
+		},
+		"appeals": {
+			"appellantFallback": "Member",
+			"logIdPlaceholder": "e.g. 1024",
+			"reasonPlaceholder": "Explain why this trust score change should be reviewed…",
+			"invalidLogId": "Enter a valid positive log ID",
+			"reasonRequired": "Please provide a reason for your appeal",
+			"evidenceSummaryLabel": "Supporting details",
+			"evidenceSummaryPlaceholder": "Briefly describe the facts or context to review (optional)",
+			"evidenceLinkLabel": "Reference link",
+			"evidenceLinkPlaceholder": "https://... (optional)",
+			"advancedJsonToggle": "Provide evidence as raw JSON"
+		},
+		"config": {
+			"trustUpdateModes": {
+				"review_based": "Based on impact review (default)",
+				"auto": "Automatic",
+				"manual": "Manual review",
+				"disabled": "Disabled"
+			},
+			"cronPresets": {
+				"daily": "Daily",
+				"weekly": "Weekly (Mon)",
+				"monthly": "Monthly (1st)",
+				"custom": "Custom Cron"
+			},
+			"advancedJsonSummary": "Advanced extension config (JSON)",
+			"noProjects": "No projects available to configure yet. Create a project in your workspace first."
+		},
+		"audit": {
+			"allActions": "All actions",
+			"allResourceTypes": "All resource types",
+			"actorSystem": "System",
+			"viewDiff": "View change details",
+			"noChanges": "No field changes",
+			"actions": {
+				"proposal.created": "Proposal created",
+				"proposal.updated": "Proposal updated",
+				"proposal.deleted": "Proposal deleted",
+				"proposal.submitted": "Submitted for discussion",
+				"proposal.voting_started": "Voting started",
+				"proposal.archived": "Proposal archived",
+				"proposal.voted": "Vote submitted",
+				"proposal.vote_withdrawn": "Vote withdrawn",
+				"proposal.issue_linked": "Work item linked",
+				"proposal.issue_unlinked": "Work item unlinked",
+				"proposal.created_from_check_result": "Proposal created from check",
+				"proposal_template.created": "Template created",
+				"proposal_template.updated": "Template updated",
+				"proposal_template.deleted": "Template deleted",
+				"governance.config.initialized": "Config initialized",
+				"governance.config.updated": "Config updated",
+				"veto.exercised": "Veto exercised",
+				"veto.withdrawn": "Veto withdrawn",
+				"veto.escalated": "Veto escalated",
+				"veto.overturned": "Veto overturned",
+				"trust_score.updated": "Trust score updated",
+				"check_result.created": "Check result created"
+			},
+			"resourceTypes": {
+				"proposal": "Proposal",
+				"proposal_template": "Proposal template",
+				"governance_config": "Governance config",
+				"veto_event": "Veto event",
+				"trust_score": "Trust score",
+				"impact_review": "Impact review",
+				"check_result": "Check result",
+				"appeal": "Appeal"
+			}
+		}
 	}
 }

@@ -7,13 +7,19 @@
 	import { describeResult } from '#lib/i18n/describe.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import { toast } from '#lib/stores/toast.js';
+	import Button from '#lib/ui/button/Button.svelte';
+	import Select from '#lib/ui/select/Select.svelte';
+	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
+	import Switch from '#lib/ui/switch/Switch.svelte';
 	import {
 		PROJECT_CHOICES,
 		approvalRequest,
 		formFromApproval,
+		hasApprovalChanges,
 		isProjectChoice,
 		withProjectChoice,
-		type ApprovalForm
+		type ApprovalForm,
+		type ProjectChoice
 	} from './rules.js';
 
 	interface Props {
@@ -34,6 +40,14 @@
 	let projects = $state<Project[]>([]);
 	let saving = $state(false);
 	let saveError = $state('');
+
+	const dirty = $derived(phase === 'ready' && hasApprovalChanges(loaded, form));
+	const choiceOptions = $derived(
+		PROJECT_CHOICES.map((choice) => ({
+			value: choice,
+			label: $t(`writeApproval.choice.${choice}`)
+		}))
+	);
 
 	// Reads the token's setting and the workspace's projects each time the dialog opens.
 	$effect(() => {
@@ -64,7 +78,7 @@
 	}
 
 	async function save() {
-		if (saving || !bot || phase !== 'ready') return;
+		if (saving || !bot || phase !== 'ready' || !dirty) return;
 		saving = true;
 		saveError = '';
 		const response = await botsApi.putWriteApproval(
@@ -85,23 +99,20 @@
 </script>
 
 {#snippet footer()}
-	<button
-		type="button"
-		onclick={() => (open = false)}
-		class="rounded-control border border-fg px-4 py-2 text-label text-fg hover:bg-surface"
-	>
+	<Button variant="secondary" onclick={() => (open = false)}>
 		{$t('common.cancel')}
-	</button>
+	</Button>
 	{#if phase === 'ready'}
-		<button
-			type="button"
+		<Button
+			variant="primary"
 			onclick={save}
-			disabled={saving}
+			disabled={saving || !dirty}
+			loading={saving}
+			loadingLabel={$t('common.saving')}
 			data-testid="write-approval-save"
-			class="rounded-control rf-filled bg-primary px-4 py-2 text-label text-on-primary disabled:bg-surface disabled:text-fg-muted disabled:cursor-not-allowed"
 		>
-			{saving ? $t('common.saving') : $t('common.save')}
-		</button>
+			{$t('common.save')}
+		</Button>
 	{/if}
 {/snippet}
 
@@ -109,64 +120,70 @@
 	bind:open
 	title={$t('writeApproval.title', { values: { name: bot?.name ?? '' } })}
 	maxWidthClass="max-w-2xl"
+	error={saveError || null}
 	{footer}
 >
 	{#if phase === 'loading'}
-		<p class="text-support text-fg-muted">{$t('common.loading')}</p>
+		<StateBlock kind="loading" thing={$t('writeApproval.button')} />
 	{:else if phase === 'failed'}
-		<p class="text-support text-danger" role="alert">{failure}</p>
+		<StateBlock
+			kind="loadFailed"
+			thing={$t('writeApproval.button')}
+			message={failure || undefined}
+			action={{ run: () => bot && void load(bot) }}
+		/>
 	{:else}
 		<div class="space-y-4">
 			<p class="text-support text-fg-muted">{$t('writeApproval.lead')}</p>
-			<label class="flex cursor-pointer items-start gap-3 text-support text-fg">
-				<input
-					type="checkbox"
-					checked={form.default}
-					data-testid="write-approval-default"
-					onchange={(event) => (form = { ...form, default: event.currentTarget.checked })}
-					class="mt-0.5 h-4 w-4 border-input accent-primary"
-				/>
-				<span>
-					<span class="block font-medium">{$t('writeApproval.default')}</span>
-					<span class="block text-meta text-fg-muted">{$t('writeApproval.defaultHelp')}</span>
-				</span>
-			</label>
+			<div
+				class="flex items-start justify-between gap-4 rounded-card border border-line bg-surface p-4"
+			>
+				<div class="min-w-0">
+					<p class="text-support font-medium text-fg">{$t('writeApproval.default')}</p>
+					<p class="mt-0.5 text-meta text-fg-muted">{$t('writeApproval.defaultHelp')}</p>
+				</div>
+				<div class="shrink-0 pt-0.5">
+					<Switch
+						checked={form.default}
+						aria-label={$t('writeApproval.default')}
+						data-testid="write-approval-default"
+						onchange={(event) => (form = { ...form, default: event.currentTarget.checked })}
+					/>
+				</div>
+			</div>
 
-			<div>
-				<p class="mb-1 text-support font-medium text-fg">{$t('writeApproval.projects')}</p>
+			<div class="space-y-2">
+				<p class="text-support font-medium text-fg">{$t('writeApproval.projects')}</p>
 				{#if projects.length === 0}
 					<p class="text-support text-fg-muted">{$t('writeApproval.noProjects')}</p>
 				{:else}
-					<div class="max-h-72 overflow-y-auto rounded-control border border-line">
+					<div class="max-h-72 overflow-y-auto rounded-card border border-line bg-raised">
 						<table class="min-w-full divide-y divide-line">
 							<tbody class="divide-y divide-line">
 								{#each projects as project (project.id)}
 									<tr>
-										<td class="px-3 py-2 text-support text-fg">
-											<span class="font-mono text-meta text-fg-muted">{project.key}</span>
-											{project.name}
+										<td class="px-3 py-2.5 text-support text-fg">
+											<span class="mr-2 font-mono text-meta text-fg-muted">{project.key}</span>
+											<span class="font-medium">{project.name}</span>
 										</td>
-										<td class="px-3 py-2 text-right">
-											<select
-												aria-label={$t('writeApproval.choiceFor', {
+										<td class="w-48 px-3 py-2 text-right">
+											<Select
+												label={$t('writeApproval.choiceFor', {
 													values: { name: project.name }
 												})}
-												data-testid="write-approval-project"
-												value={form.projects[project.id] ?? 'inherit'}
-												onchange={(event) => {
-													const next = event.currentTarget.value;
+												labelHidden
+												density="compact"
+												testId="write-approval-project"
+												value={(form.projects[project.id] ?? 'inherit') as ProjectChoice}
+												options={choiceOptions}
+												onchange={(next) => {
 													form = withProjectChoice(
 														form,
 														project.id,
 														isProjectChoice(next) ? next : 'inherit'
 													);
 												}}
-												class="rounded-control border border-input bg-field px-2 py-1 text-label text-fg"
-											>
-												{#each PROJECT_CHOICES as choice (choice)}
-													<option value={choice}>{$t(`writeApproval.choice.${choice}`)}</option>
-												{/each}
-											</select>
+											/>
 										</td>
 									</tr>
 								{/each}
@@ -175,9 +192,6 @@
 					</div>
 				{/if}
 			</div>
-			{#if saveError}
-				<p class="text-support text-danger" role="alert">{saveError}</p>
-			{/if}
 		</div>
 	{/if}
 </Modal>

@@ -1,7 +1,7 @@
 import { uploadUrl } from '#lib/utils/upload.js';
 import { describeResult } from '#lib/i18n/describe.js';
 import { apiClient } from '#lib/api/client.js';
-import { type FormAttachment, type FormField, formsApi } from '#lib/api/forms.js';
+import { type FormAttachment, type FormField, type FormRecord, formsApi } from '#lib/api/forms.js';
 import { toast } from '#lib/stores/toast.js';
 import { safeImageUrl, safeLinkUrl } from '#lib/utils/safe-url.js';
 import type { SignatureDraftScope } from '#lib/forms/page-types.js';
@@ -198,15 +198,101 @@ export class AttachmentsController extends FormsController {
 		toast.success(translate('forms.attachmentLinked'));
 	};
 
+	queuePendingAttachmentFiles = (field: FormField, files: File[]) => {
+		if (files.length === 0) return;
+		const existing = this.s.pendingAttachments[field.key] ?? [];
+		const next = field.attachment?.multiple ? [...existing, ...files] : [files[0]];
+		this.s.pendingAttachments = {
+			...this.s.pendingAttachments,
+			[field.key]: next
+		};
+	};
+
+	removePendingAttachmentFile = (fieldKey: string, index: number) => {
+		const existing = this.s.pendingAttachments[fieldKey] ?? [];
+		const remaining = existing.filter((_, itemIndex) => itemIndex !== index);
+		const next = { ...this.s.pendingAttachments };
+		if (remaining.length > 0) next[fieldKey] = remaining;
+		else delete next[fieldKey];
+		this.s.pendingAttachments = next;
+	};
+
+	clearPendingAttachments = () => {
+		this.s.pendingAttachments = {};
+	};
+
+	uploadPendingAttachmentsForRecord = async (record: FormRecord): Promise<FormRecord | null> => {
+		if (!this.s.selectedForm) return null;
+		const entries = Object.entries(this.s.pendingAttachments).filter(
+			([, files]) => files.length > 0
+		);
+		if (entries.length === 0) return null;
+
+		const formId = this.s.selectedForm.id;
+		const uploadedUrlsByField: Record<string, string> = {};
+
+		for (const [fieldKey, files] of entries) {
+			const field = this.s.fields.find((item) => item.key === fieldKey);
+			if (!field) continue;
+
+			for (const file of files) {
+				const storageName = attachmentStorageName(
+					file.name || (field.type === 'image' ? `${field.key}.png` : `${field.key}.bin`)
+				);
+				const uploaded = await this.uploadFormAttachmentFile(file);
+				if (!uploaded) continue;
+
+				const response = await formsApi.createAttachment(formId, {
+					field_key: field.key,
+					record_id: record.id,
+					file_name: file.name || storageName,
+					content_type: file.type || attachmentContentType(storageName, field),
+					byte_size: file.size,
+					storage_key: `form-records/${record.id}/${field.key}/server-upload-${Date.now()}-${uploaded.filename}`,
+					url: uploaded.url,
+					thumbnail_url: uploaded.thumbnail_url
+				});
+
+				if (response.code !== 0 || !response.data) {
+					toast.error(describeResult(response));
+					continue;
+				}
+
+				uploadedUrlsByField[field.key] = response.data.url;
+			}
+		}
+
+		this.clearPendingAttachments();
+
+		if (Object.keys(uploadedUrlsByField).length === 0) return null;
+
+		const updateResponse = await formsApi.updateRecord(record.id, {
+			values: uploadedUrlsByField,
+			expected_updated_at: record.updated_at,
+			source: { type: 'web', origin: 'attachment' }
+		});
+
+		if (updateResponse.code === 0 && updateResponse.data) {
+			return updateResponse.data;
+		}
+		return null;
+	};
+
 	createAttachmentFromLocalFile = async (field: FormField, event: Event) => {
 		const input = event.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
+		const files = Array.from(input.files ?? []);
+		const file = files[0];
 
 		input.value = '';
 
 		if (!file) return;
 
-		if (!this.s.selectedForm || !this.s.editingRecordId) {
+		if (!this.s.editingRecordId) {
+			this.queuePendingAttachmentFiles(field, files);
+			return;
+		}
+
+		if (!this.s.selectedForm) {
 			toast.error(translate('forms.attachmentSaveRecordFirst'));
 
 			return;

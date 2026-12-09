@@ -134,13 +134,19 @@
 		/>
 		{prefs?.volume ?? 70}%</label
 	>
-	{#if spaces.length}<label
-			>{$t('pluginEvents.workspace')}
-			<select bind:value={ws}
-				>{#each spaces as space (space.id)}<option value={space.id}>{space.name}</option
-					>{/each}</select
-			></label
-		>{/if}
+	{#if spaces.length}
+		<label class="flex flex-wrap items-center gap-2">
+			<span>{$t('pluginEvents.workspace')}</span>
+			<select
+				bind:value={ws}
+				class="rounded-control border border-input bg-field px-3 py-1.5 text-label text-fg"
+			>
+				{#each spaces as space (space.id)}
+					<option value={space.id}>{space.name}</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
 	{#each items as item (item.project + ':' + item.key + ':' + item.id)}
 		<div>
 			<Switch
@@ -151,5 +157,5 @@
 			/>
 		</div>
 	{/each}
-	{#if error}<p role="alert" class="text-support">{error}</p>{/if}
+	{#if error}<p role="alert" class="text-support text-danger">{error}</p>{/if}
 </fieldset>

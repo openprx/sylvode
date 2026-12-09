@@ -1,11 +1,15 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import Search from '@lucide/svelte/icons/search';
 	import ListTree from '@lucide/svelte/icons/list-tree';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Plus from '@lucide/svelte/icons/plus';
+	import MessageSquare from '@lucide/svelte/icons/message-square';
+	import Share2 from '@lucide/svelte/icons/share-2';
+	import Download from '@lucide/svelte/icons/download';
 	import type { FlowObjectView } from '#lib/api/flow.js';
 	import type { SyncState } from '#lib/flow/types.js';
 	import Dialog from '#lib/ui/dialog/Dialog.svelte';
@@ -40,26 +44,51 @@
 	let shareOpen = $state(false);
 	let moreOpen = $state(false);
 	let moreButton = $state<HTMLButtonElement | null>(null);
+	let toolbarEl = $state<HTMLElement | null>(null);
+	let findButtonEl = $state<HTMLButtonElement | null>(null);
+	let outlineButtonEl = $state<HTMLButtonElement | null>(null);
 	const MORE_TOOLS = [
 		{ id: 'info', labelKey: 'flow.panel.tabs.info' },
 		{ id: 'history', labelKey: 'flow.panel.tabs.history' },
 		{ id: 'relations', labelKey: 'flow.panel.tabs.relations' }
 	] as const;
 	const button =
-		'inline-flex min-h-10 items-center gap-1.5 rounded-control px-3 text-support text-fg-muted hover:bg-surface aria-expanded:bg-surface disabled:text-fg-muted disabled:hover:bg-transparent';
+		'inline-flex min-h-10 items-center gap-1.5 rounded-control px-3 text-support text-fg-muted hover:bg-surface aria-expanded:bg-surface aria-expanded:text-fg aria-pressed:bg-selected aria-pressed:text-fg disabled:text-fg-muted disabled:hover:bg-transparent';
 
 	function toggleComments() {
 		activeTool = activeTool === 'comments' ? null : 'comments';
 	}
-	/** Registers the toolbar element and the find/outline buttons with the canvas. */
-	function toolbarNode(node: HTMLElement) {
-		canvasTools?.setToolbar(node);
-		return { destroy: () => canvasTools?.setToolbar(null) };
+	async function openExport() {
+		activeTool = 'info';
+		await tick();
+		requestAnimationFrame(() => {
+			document
+				.querySelector('[data-testid="flow-panel-export"]')
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		});
 	}
-	function toolButton(node: HTMLElement, kind: 'find' | 'outline') {
-		canvasTools?.setButton(kind, node);
-		return { destroy: () => canvasTools?.setButton(kind, null) };
-	}
+	/** Keeps toolbar and find/outline buttons registered whenever canvasTools resolves or changes. */
+	$effect(() => {
+		const tools = canvasTools;
+		const node = toolbarEl;
+		if (!tools || !node) return;
+		tools.setToolbar(node);
+		return () => tools.setToolbar(null);
+	});
+	$effect(() => {
+		const tools = canvasTools;
+		const node = findButtonEl;
+		if (!tools || !node) return;
+		tools.setButton('find', node);
+		return () => tools.setButton('find', null);
+	});
+	$effect(() => {
+		const tools = canvasTools;
+		const node = outlineButtonEl;
+		if (!tools || !node) return;
+		tools.setButton('outline', node);
+		return () => tools.setButton('outline', null);
+	});
 </script>
 
 <svelte:window bind:innerWidth />
@@ -67,7 +96,7 @@
 <div
 	class="flow-page-toolbar flow-page-measure flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-line bg-canvas py-1"
 	data-testid="flow-page-tools"
-	use:toolbarNode
+	bind:this={toolbarEl}
 >
 	{#if syncState}<FlowSyncIndicator state={syncState} {pending} />{/if}
 	{#if canvasTools && !narrow}
@@ -91,7 +120,7 @@
 		<button
 			type="button"
 			class={button}
-			use:toolButton={'find'}
+			bind:this={findButtonEl}
 			data-testid="flow-page-find"
 			disabled={!canvasTools.ready}
 			aria-expanded={canvasTools.findOpen}
@@ -105,7 +134,7 @@
 			<button
 				type="button"
 				class={button}
-				use:toolButton={'outline'}
+				bind:this={outlineButtonEl}
 				data-testid="flow-page-outline"
 				aria-expanded={canvasTools.outlineOpen}
 				aria-controls={canvasTools.outlineOpen ? `flow-outline-${canvasTools.objectId}` : undefined}
@@ -122,8 +151,11 @@
 			class={button}
 			aria-pressed={activeTool === 'comments'}
 			data-testid="flow-comments-toggle"
-			onclick={toggleComments}>{$t('flow.panel.tabs.comments')}</button
+			onclick={toggleComments}
 		>
+			<MessageSquare size={14} aria-hidden="true" />
+			{$t('flow.panel.tabs.comments')}
+		</button>
 	{/if}
 	<button
 		type="button"
@@ -132,8 +164,11 @@
 		onclick={() => {
 			activeTool = null;
 			shareOpen = true;
-		}}>{$t('flow.panel.tabs.share')}</button
+		}}
 	>
+		<Share2 size={14} aria-hidden="true" />
+		{$t('flow.panel.tabs.share')}
+	</button>
 	<button
 		type="button"
 		class={button}
@@ -199,6 +234,13 @@
 			>{$t(tool.labelKey)}</MenuItem
 		>
 	{/each}
+	<MenuSeparator />
+	<MenuItem data-testid="flow-open-export" onselect={() => void openExport()}>
+		<span class="inline-flex items-center gap-2">
+			<Download size={14} aria-hidden="true" />
+			{$t('uxWork.flow.exportMenu')}
+		</span>
+	</MenuItem>
 </Menu>
 
 <Dialog
@@ -213,6 +255,7 @@
 			{object}
 			{permittedActions}
 			selectedTool="share"
+			inDialog
 			onclose={() => (shareOpen = false)}
 		/>{/if}
 </Dialog>

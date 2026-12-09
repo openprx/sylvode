@@ -11,12 +11,7 @@
 	import MenuItem from '../../ui/menu/MenuItem.svelte';
 	import Popover from '../../ui/popover/Popover.svelte';
 	import '../../ui/foundations/visually-hidden.css';
-	import {
-		governanceShortcut,
-		shortcutId,
-		type RailShortcuts,
-		type Shortcut
-	} from '../shortcuts.svelte';
+	import type { RailShortcuts, Shortcut } from '../shortcuts.svelte';
 	import { glyphFor } from './glyphs';
 	import type { RailItemModel } from './rail-model';
 
@@ -47,8 +42,7 @@
 
 	const items = $derived(shortcuts.items);
 	const canAddCurrent = $derived(current !== null && !shortcuts.has(current.id));
-	const canAddGovernance = $derived(!shortcuts.has(shortcutId('governance', 'governance')));
-	const canAdd = $derived(canAddCurrent || canAddGovernance);
+	const canAdd = $derived(canAddCurrent);
 
 	$effect(() => {
 		if (!open) {
@@ -147,6 +141,11 @@
 		</ul>
 
 		{#if problem}<p class="problem" role="alert" data-shell="shortcut-problem">{problem}</p>{/if}
+		{#if !canAdd}
+			<p class="hint" data-shell="shortcut-nothing-to-add">
+				{$t('shell.rail.editor.nothingToAdd')}
+			</p>
+		{/if}
 		<p class="ui-sr-only" role="status" aria-live="polite">{announcement}</p>
 
 		<div class="footer">
@@ -157,7 +156,6 @@
 					aria-haspopup="menu"
 					aria-expanded={addMenuOpen}
 					disabled={!canAdd}
-					disabledReason={canAdd ? undefined : $t('shell.rail.editor.nothingToAdd')}
 					onclick={() => (addMenuOpen = !addMenuOpen)}
 				>
 					<Plus size={14} aria-hidden="true" />{$t('shell.rail.editor.add')}
@@ -183,11 +181,6 @@
 	{#if current && canAddCurrent}
 		<MenuItem onselect={() => add(current)}>
 			{$t('shell.rail.editor.addCurrent', { values: { label: current.label } })}
-		</MenuItem>
-	{/if}
-	{#if canAddGovernance}
-		<MenuItem onselect={() => add(governanceShortcut($t('shell.destinations.governance')))}>
-			{$t('shell.destinations.governance')}
 		</MenuItem>
 	{/if}
 </Menu>
@@ -253,9 +246,15 @@
 		color: var(--rf-danger);
 		font-size: var(--rf-size-meta);
 	}
+	.hint {
+		margin: 0;
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+		line-height: var(--rf-leading-meta);
+	}
 	.footer {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: var(--rf-space-4);
 	}

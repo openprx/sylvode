@@ -528,6 +528,7 @@ fn build_mcp_tool_registry(capabilities: &Value) -> Value {
                 "form_records.get",
                 "form_records.create",
                 "form_records.update",
+                "form_records.transition",
                 "form_records.link",
                 "form_records.relation_targets",
                 "form_records.children",
@@ -679,6 +680,7 @@ mod tests {
         assert!(tools.contains(&"form_records.child_update".to_string()));
         assert!(tools.contains(&"form_records.child_archive".to_string()));
         assert!(tools.contains(&"form_records.child_restore".to_string()));
+        assert!(tools.contains(&"form_records.transition".to_string()));
         assert!(tools.contains(&"plugins.install".to_string()));
         assert!(tools.contains(&"plugins.invoke".to_string()));
     }

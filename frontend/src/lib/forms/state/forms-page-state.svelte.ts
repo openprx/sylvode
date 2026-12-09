@@ -137,6 +137,7 @@ export class FormsPageState {
 	// owner: attachments
 	recordAttachments = $state<FormAttachment[]>([]);
 	recordAttachmentSignedUrls = $state<Record<string, string>>({});
+	pendingAttachments = $state<Record<string, File[]>>({});
 
 	// owner: loaders
 	aggregates = $state<Record<string, FormAggregate>>({});

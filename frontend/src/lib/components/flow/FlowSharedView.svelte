@@ -13,6 +13,7 @@
 	import type { SharedTargetContext } from '#lib/flow/shared-blocks/contracts.js';
 	import FlowSharedProjection from './FlowSharedProjection.svelte';
 	import FlowSharedMemberInput from './FlowSharedMemberInput.svelte';
+	import Button from '#lib/ui/button/Button.svelte';
 	let { shareId, context }: { shareId: string; context?: SharedTargetContext } = $props();
 	const workbench = getContext<TaskWorkbench>(WORKBENCH_CONTEXT);
 	let supported = $state<boolean | null>(null),
@@ -72,11 +73,12 @@
 			class="mt-2 mb-5 flex flex-wrap items-center justify-between gap-3 text-support text-fg-muted"
 		>
 			<p>{$t('flow.shared.scopeNotice')}</p>
-			<button
-				type="button"
-				class="rounded border px-3 py-1 disabled:text-fg-muted disabled:hover:bg-transparent"
-				disabled={viewState.loading || viewState.draft?.phase === 'saving'}
-				onclick={() => session?.refresh(context)}>{$t('flow.shared.refresh')}</button
+			<Button
+				variant="secondary"
+				size="sm"
+				loading={viewState.loading}
+				disabled={viewState.draft?.phase === 'saving'}
+				onclick={() => session?.refresh(context)}>{$t('flow.shared.refresh')}</Button
 			>
 		</div>
 		{#if viewState.loading && !remote}<p role="status" class="text-support text-fg-muted">
@@ -143,9 +145,11 @@
 										? $t('flow.shared.memberChanged')
 										: $t('flow.shared.remoteUpdated')}
 					</p>
-					<button type="button" class="mt-2 underline" onclick={() => session?.dismissIssue()}
-						>{$t('flow.recovery.dismiss')}</button
-					>
+					<div class="mt-2">
+						<Button variant="text" size="sm" onclick={() => session?.dismissIssue()}>
+							{$t('flow.recovery.dismiss')}
+						</Button>
+					</div>
 				</div>{/if}
 			{#if viewState.draft?.phase === 'conflict'}<section
 					role="alert"
@@ -153,15 +157,16 @@
 					data-testid="flow-shared-conflict"
 				>
 					<p>{$t('flow.shared.conflict')}</p>
-					<div class="mt-3 flex flex-wrap gap-3">
-						<button
-							type="button"
-							class="rounded border px-3 py-1"
+					<div class="mt-3 flex flex-wrap items-center gap-2">
+						<Button
+							variant="secondary"
+							size="sm"
 							disabled={remote.effective_permission !== 'edit'}
-							onclick={() => session?.keepDraft()}>{$t('flow.shared.reviewAgainstLatest')}</button
-						><button type="button" class="underline" onclick={() => session?.discard()}
-							>{$t('flow.shared.discardDraft')}</button
+							onclick={() => session?.keepDraft()}>{$t('flow.shared.reviewAgainstLatest')}</Button
 						>
+						<Button variant="text" size="sm" onclick={() => session?.discard()}>
+							{$t('flow.shared.discardDraft')}
+						</Button>
 					</div>
 				</section>{:else if viewState.draft?.phase === 'failed'}<p
 					role="alert"
@@ -183,9 +188,11 @@
 							>{#each viewState.draft.lastSent as command, index (index)}{#if command.type === 'replace_text'}<pre
 										class="mt-2 whitespace-pre-wrap">{command.text}</pre>{/if}{/each}
 						</details>{/if}
-					<button type="button" class="mt-2 underline" onclick={() => session?.dismissReceipt()}
-						>{$t('flow.recovery.dismiss')}</button
-					>
+					<div class="mt-2">
+						<Button variant="text" size="sm" onclick={() => session?.dismissReceipt()}>
+							{$t('flow.recovery.dismiss')}
+						</Button>
+					</div>
 				</div>{/if}
 			{#if viewState.editor && viewState.editing && session}{#key viewState.editor}<FlowSharedMemberInput
 						editor={viewState.editor}

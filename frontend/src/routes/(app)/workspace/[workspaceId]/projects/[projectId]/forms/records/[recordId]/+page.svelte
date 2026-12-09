@@ -2,9 +2,12 @@
 
 <script lang="ts">
 	import { commerceCapabilities } from '#lib/forms/commerce.js';
+	import { humanizeKey } from '#lib/forms/ux-helpers.js';
+	import { formatFormEventType } from '#lib/forms/views/timeline-events.js';
 	import { membersApi, type WorkspaceMember } from '#lib/api/members.js';
 	import RecordCommerceActions from '#lib/components/forms/RecordCommerceActions.svelte';
-	import RecordWatchHeader from '#lib/nav/RecordWatchHeader.svelte';
+	import RecordDetailEditDrawer from '#lib/components/forms/RecordDetailEditDrawer.svelte';
+	import UniversalLinksPanel from '#lib/spaces/UniversalLinksPanel.svelte';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { writable } from 'svelte/store';
 	import CreatorPluginLink from '#lib/components/plugins/CreatorPluginLink.svelte';
@@ -18,7 +21,7 @@
 		FileDown,
 		Link,
 		MessageSquare,
-		Shield,
+		Pencil,
 		TableProperties,
 		Workflow
 	} from '@lucide/svelte';
@@ -96,6 +99,8 @@
 	let attachmentSignedUrls = $state<Record<string, string>>({});
 	let events = $state<BusinessEvent[]>([]);
 	let childForms = $state<Record<string, UniversalForm>>({});
+	let linkedRecordTitles = $state<Record<string, string>>({});
+	let editorOpen = $state(false);
 	let commentDraft = $state('');
 	let commentSubmitting = $state(false);
 
@@ -155,11 +160,14 @@
 		signedUrls: attachmentSignedUrls,
 		canReveal: (field) => fieldRevealAllowed(permissions, field.key)
 	});
-	const memberRecordScope = $derived(
-		permissions?.effective.record_scope === 'owned' ? 'owned' : 'all'
+	const canEditRecord = $derived(
+		Boolean(
+			record &&
+			(!permissions ||
+				(permissions.effective.actions['record.update'] &&
+					(permissions.effective.record_scope !== 'owned' || record.owned_by_me)))
+		)
 	);
-	const memberHiddenFieldLabels = $derived(fields.filter(memberFieldHidden).map(fieldLabel));
-	const memberLockedFieldLabels = $derived(fields.filter(memberFieldLocked).map(fieldLabel));
 
 	onMount(() => {
 		void membersApi.list(workspaceId).then((res) => {
@@ -373,8 +381,43 @@
 		return field.label?.trim() || field.key.replaceAll('_', ' ');
 	}
 
-	function permissionFieldList(labels: string[]): string {
-		return labels.length > 0 ? labels.join(', ') : $t('forms.noFieldPolicyEffects');
+	function linkRelationLabel(item: FormRecordLink): string {
+		const matched = fields.find(
+			(field) =>
+				field.key === item.relation_key || field.relation?.relation_key === item.relation_key
+		);
+		return matched ? fieldLabel(matched) : humanizeKey(item.relation_key) || item.relation_key;
+	}
+
+	function linkTargetTitle(item: FormRecordLink): string {
+		const meta = item.metadata ?? {};
+		for (const key of ['target_title', 'title', 'display', 'label', 'name'] as const) {
+			const candidate = meta[key];
+			if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+		}
+
+		const childMatch = children.find((child) => child.record.id === item.target_id);
+		if (childMatch?.record.title) return childMatch.record.title;
+
+		if (linkedRecordTitles[item.target_id]) return linkedRecordTitles[item.target_id];
+
+		if (record) {
+			for (const value of Object.values(record.values)) {
+				const entries = Array.isArray(value) ? value : [value];
+				for (const entry of entries) {
+					if (!isRecord(entry)) continue;
+					if (entry.record_id === item.target_id || entry.id === item.target_id) {
+						const label =
+							(typeof entry.display === 'string' && entry.display.trim()) ||
+							(typeof entry.title === 'string' && entry.title.trim()) ||
+							'';
+						if (label) return label;
+					}
+				}
+			}
+		}
+
+		return $t('forms.ux.linkedRecord');
 	}
 
 	function formatDate(value: string): string {
@@ -455,8 +498,13 @@
 	}
 
 	function eventTitle(event: BusinessEvent): string {
-		if (typeof event.payload?.title === 'string') return event.payload.title;
-		return event.event_type;
+		if (typeof event.payload?.title === 'string' && event.payload.title.trim()) {
+			return event.payload.title.trim();
+		}
+		if (typeof event.payload?.record_title === 'string' && event.payload.record_title.trim()) {
+			return event.payload.record_title.trim();
+		}
+		return formatFormEventType(event.event_type, $t);
 	}
 
 	function eventJson(value: unknown): string {
@@ -524,14 +572,30 @@
 		const childFormIds = [...new Set(children.map((child) => child.record.form_id))].filter(
 			(formId) => formId !== formResponse.data?.id
 		);
-		const childFormResponses = await Promise.all(
-			childFormIds.map((formId) => formsApi.get(formId))
-		);
+		const knownIds = new Set(children.map((child) => child.record.id));
+		const unknownLinkedRecordIds = [
+			...new Set(
+				links
+					.filter((item) => item.target_type === 'form_record' && !knownIds.has(item.target_id))
+					.map((item) => item.target_id)
+			)
+		].slice(0, 20);
+
+		const [childFormResponses, linkedRecordResponses] = await Promise.all([
+			Promise.all(childFormIds.map((formId) => formsApi.get(formId))),
+			Promise.all(unknownLinkedRecordIds.map((id) => formsApi.getRecord(id)))
+		]);
 		childForms = Object.fromEntries(
 			childFormResponses
 				.map((response) => response.data)
 				.filter((item): item is UniversalForm => Boolean(item))
 				.map((item) => [item.id, item])
+		);
+		linkedRecordTitles = Object.fromEntries(
+			linkedRecordResponses
+				.map((response) => response.data)
+				.filter((item): item is FormRecordDetail => Boolean(item && item.title))
+				.map((item) => [item.id, item.title])
 		);
 
 		loading = false;
@@ -647,30 +711,35 @@
 						{/if}
 						<p class="mt-1 font-mono text-meta text-fg-muted">{record.id}</p>
 					</div>
-					<div class="grid gap-2 text-right text-meta text-fg-muted">
-						<RecordWatchHeader
-							{record}
-							formKey={form.key}
-							{comments}
-							events={recordEvents}
-							{formatDate}
-						/>
-						{#if detailHeaderBadgeField}
-							<div
-								class="flex justify-end"
-								data-durable-record-detail-header-badge={`${detailHeaderBadgeField.key}:${record.id}`}
-							>
-								<FieldValue
-									field={detailHeaderBadgeField}
-									value={recordFieldValue(record, detailHeaderBadgeField)}
-									variant="cell"
-									ctx={fieldCtx}
-								/>
-							</div>
-						{/if}
+					<div class="flex flex-col items-end gap-2 text-right text-meta text-fg-muted">
+						<div class="flex flex-wrap items-center justify-end gap-2">
+							{#if detailHeaderBadgeField}
+								<div
+									class="flex justify-end"
+									data-durable-record-detail-header-badge={`${detailHeaderBadgeField.key}:${record.id}`}
+								>
+									<FieldValue
+										field={detailHeaderBadgeField}
+										value={recordFieldValue(record, detailHeaderBadgeField)}
+										variant="cell"
+										ctx={fieldCtx}
+									/>
+								</div>
+							{/if}
+							{#if canEditRecord}
+								<Button
+									size="sm"
+									variant="primary"
+									data-durable-record-detail-edit={record.id}
+									onclick={() => (editorOpen = true)}
+								>
+									<Pencil class="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+									{$t('forms.edit')}
+								</Button>
+							{/if}
+						</div>
 						<span>{$t('forms.updatedAt', { values: { date: formatDate(record.updated_at) } })}</span
 						>
-						<span>v{record.schema_version ?? form.schema_version}</span>
 						{#if pluginRecordInRoute}
 							{#if form.key === 'order_line'}
 								<CreatorPluginLink
@@ -695,57 +764,6 @@
 			</header>
 
 			<RecordCommerceActions {record} {fields} {caps} {permissions} onchanged={loadDetail} />
-			{#if permissions}
-				<section
-					class="rounded-card border border-line bg-surface px-4 py-3 text-support"
-					data-permission-state-summary
-					data-durable-record-detail-permission-state={record.id}
-					data-permission-state-mode="durable-detail"
-					data-permission-state-scope={memberRecordScope}
-					data-permission-state-hidden-fields={memberHiddenFieldLabels.join('|')}
-					data-permission-state-locked-fields={memberLockedFieldLabels.join('|')}
-				>
-					<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-						<div class="flex min-w-0 items-center gap-2">
-							<Shield class="h-4 w-4 shrink-0 text-fg" aria-hidden="true" />
-							<div class="min-w-0">
-								<p class="font-medium text-fg">
-									{$t('forms.permissionState')}
-								</p>
-								<p class="truncate text-meta text-fg-muted">
-									{$t('forms.permissionStateDescription')}
-								</p>
-							</div>
-						</div>
-						<div class="grid gap-2 text-meta sm:grid-cols-3 lg:min-w-[520px]">
-							<div class="rounded-card border border-line bg-raised px-3 py-2">
-								<span class="block font-medium text-fg-muted">
-									{$t('forms.recordScope')}
-								</span>
-								<span class="mt-1 block text-fg">
-									{$t(`forms.recordScopes.${memberRecordScope}`)}
-								</span>
-							</div>
-							<div class="rounded-card border border-line bg-raised px-3 py-2">
-								<span class="block font-medium text-warning">
-									{$t('forms.hiddenFieldEffect')}
-								</span>
-								<span class="mt-1 block truncate text-fg">
-									{permissionFieldList(memberHiddenFieldLabels)}
-								</span>
-							</div>
-							<div class="rounded-card border border-line bg-raised px-3 py-2">
-								<span class="block font-medium text-fg-muted">
-									{$t('forms.lockedFieldEffect')}
-								</span>
-								<span class="mt-1 block truncate text-fg">
-									{permissionFieldList(memberLockedFieldLabels)}
-								</span>
-							</div>
-						</div>
-					</div>
-				</section>
-			{/if}
 
 			{#if detailHighlightFields.length > 0}
 				<section
@@ -1020,13 +1038,31 @@
 									</summary>
 									<div class={detailPageWidgetBodyClass('links')}>
 										{#each links.slice(0, detailPageWidgetLimit('links', 50)) as item (item.id)}
+											{@const displayTitle = linkTargetTitle(item)}
 											<div class="rounded-card border border-line px-3 py-2 text-meta">
-												<div class="font-medium text-fg">
-													{item.relation_key} / {item.relation_type}
-												</div>
+												{#if item.target_type === 'form_record'}
+													<a
+														href={resolve(
+															'/(app)/workspace/[workspaceId]/projects/[projectId]/forms/records/[recordId]',
+															{ workspaceId, projectId, recordId: item.target_id }
+														)}
+														class="block truncate font-medium text-fg hover:underline"
+													>
+														{displayTitle}
+													</a>
+												{:else}
+													<div class="truncate font-medium text-fg">
+														{displayTitle}
+													</div>
+												{/if}
 
-												<div class="mt-1 truncate font-mono text-fg-muted">
-													{item.target_type}:{item.target_id}
+												<div
+													class="mt-1 flex flex-wrap items-center gap-2 text-caption text-fg-muted"
+												>
+													<span>{linkRelationLabel(item)}</span>
+													<span class="rounded-control bg-surface px-1.5 py-0.5">
+														{humanizeKey(item.relation_type)}
+													</span>
 												</div>
 											</div>
 										{/each}
@@ -1359,32 +1395,37 @@
 									</summary>
 									<div class={detailPageWidgetBodyClass('events')}>
 										{#each displayedEvents as event (event.id)}
-											<details
+											<div
 												class="rounded-card border border-line px-3 py-2 text-meta"
 												data-durable-record-detail-event={event.id}
 											>
-												<summary class="cursor-pointer list-none">
-													<div class="flex flex-wrap items-start justify-between gap-2">
-														<div class="min-w-0">
-															<div class="truncate font-medium text-fg">
-																{eventTitle(event)}
-															</div>
-
-															<div class="mt-1 font-mono text-caption text-fg-muted">
-																{event.event_type}
-															</div>
-														</div>
-
-														<span class="font-mono text-caption text-fg-muted"
-															>{formatDate(event.created_at)}</span
-														>
+												<div class="flex flex-wrap items-start justify-between gap-2">
+													<div class="min-w-0 font-medium text-fg">
+														{eventTitle(event)}
 													</div>
-												</summary>
-												<pre
-													class="mt-3 max-h-40 overflow-auto rounded-card bg-surface p-2 font-mono text-caption text-fg-muted">{eventJson(
-														event.payload
-													)}</pre>
-											</details>
+
+													<span class="text-caption text-fg-muted"
+														>{formatDate(event.created_at)}</span
+													>
+												</div>
+												<details class="mt-2">
+													<summary
+														class="cursor-pointer text-caption font-medium text-fg-muted hover:text-fg"
+														data-durable-record-detail-event-tech={event.id}
+													>
+														{$t('forms.ux.technicalDetails')}
+													</summary>
+													<div class="mt-2 space-y-1.5">
+														<div class="text-caption text-fg-muted" title={event.event_type}>
+															{formatFormEventType(event.event_type, $t)}
+														</div>
+														<pre
+															class="max-h-40 overflow-auto rounded-card bg-surface p-2 font-mono text-caption text-fg-muted">{eventJson(
+																event.payload
+															)}</pre>
+													</div>
+												</details>
+											</div>
 										{/each}
 										{#if recordEvents.length === 0}
 											<p
@@ -1536,8 +1577,35 @@
 							</div>
 						</details>
 					{/if}
+					{#if record}
+						<UniversalLinksPanel
+							{workspaceId}
+							entityKind="form_record"
+							entityId={record.id}
+							spaceId={projectId}
+							compact
+							collapsible
+							defaultOpen={false}
+						/>
+					{/if}
 				</aside>
 			</div>
+
+			<RecordDetailEditDrawer
+				open={editorOpen}
+				{workspaceId}
+				{projectId}
+				{form}
+				{record}
+				{fields}
+				{members}
+				{caps}
+				{permissions}
+				attachments={activeAttachments}
+				{fieldCtx}
+				onclose={() => (editorOpen = false)}
+				onsaved={loadDetail}
+			/>
 		{/if}
 	</div>
 </div>

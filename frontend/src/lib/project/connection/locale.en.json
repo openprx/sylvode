@@ -1,7 +1,7 @@
 {
 	"execution": {
 		"connection": {
-			"title": "Execution",
+			"title": "AI Runners & Execution",
 			"description": "Run this project's agent tasks on runners through connected bots.",
 			"empty": "No bot is connected. Connect a bot to run this project's agent tasks on a runner.",
 			"loadingThing": "bot connection",
@@ -31,9 +31,22 @@
 				"label": "CLI",
 				"claude": "Claude Code",
 				"codex": "Codex",
-				"opencode": "opencode",
+				"opencode": "OpenCode",
 				"agy": "Antigravity (agy)",
-				"tmuxOnly": "Claude Code, Codex, opencode and Antigravity (agy) can run in a tmux session"
+				"prx": "OpenPRX (prx chat)",
+				"gemini": "Gemini CLI",
+				"grok": "Grok Build",
+				"qwen": "Qwen Code",
+				"kimi": "Kimi Code",
+				"muse": "Muse Code",
+				"vibe": "Mistral Vibe",
+				"mimo": "MiMo Code",
+				"kiro": "Kiro CLI",
+				"trae": "Trae CLI",
+				"rovodev": "Rovo Dev",
+				"openclaude": "OpenClaude",
+				"pi": "Pi",
+				"tmuxOnly": "All built-in CLI presets and configured custom CLIs can run in a tmux session"
 			},
 			"workingDirectory": "Working directory",
 			"error": {
@@ -128,7 +141,7 @@
 					"label": "Channel",
 					"tmux": "Interactive session (tmux)",
 					"headless": "One-shot (headless)",
-					"onlyTmuxClis": "Claude Code, Codex, opencode and Antigravity (agy) can run in a tmux session"
+					"onlyTmuxClis": "All built-in CLI presets and configured custom CLIs can run in a tmux session"
 				},
 				"onComplete": {
 					"label": "On completion",
@@ -193,7 +206,7 @@
 			"loadFailedThing": "bot connection",
 			"managed": {
 				"chip": "Managed by project connection",
-				"reason": "Change it in the project's Execution settings"
+				"reason": "Change it in the project's AI Runners & Execution settings"
 			},
 			"workingDirectoryTmux": "Working directory (used when the runner starts the session)",
 			"tmux": {
@@ -203,13 +216,38 @@
 				"behaviour": {
 					"claude": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `claude --permission-mode bypassPermissions` and your own login. The CLI reports back through Sylvode's tools as this bot.",
 					"codex": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox` and your own login, and gives it the Sylvode tools. The CLI reports back through Sylvode's tools as this bot. Codex asks once to trust a new folder: attach and answer it.",
-					"opencode": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `opencode` and your own login. The CLI reports back through Sylvode's tools as this bot.",
-					"agy": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `agy --dangerously-skip-permissions` and your own login, and gives it the Sylvode tools via `--settings`. The CLI reports back through Sylvode's tools as this bot."
+					"opencode": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `opencode --auto` and your own login. The CLI reports back through Sylvode's tools as this bot.",
+					"agy": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `agy --dangerously-skip-permissions` and your own login, and gives it the Sylvode tools via `--settings`. The CLI reports back through Sylvode's tools as this bot.",
+					"prx": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `prx chat` and your own login. The CLI reports back through Sylvode's tools as this bot.",
+					"generic": "If this session exists on the runner machine, tasks are typed into it as it is. If not, the runner starts it here with `{command}` and your own login. The CLI reports back through Sylvode's tools as this bot."
 				}
 			},
 			"warning": {
 				"bypassTitle": "Permission checks are off",
 				"bypassBody": "Tasks for this bot run with all permission checks off. Anything a task asks the CLI to do runs as the runner machine's user."
+			},
+			"connectCardTitle": "Connect a bot",
+			"connectSteps": {
+				"step1": "1. Choose bot & CLI",
+				"step2": "2. Set runner address & directory",
+				"step3": "3. Paste config into runner & restart"
+			},
+			"card": {
+				"configure": "Configure",
+				"collapse": "Collapse",
+				"copiedAttach": "Copied attach command",
+				"copyAttach": "Copy attach command",
+				"tabsLabel": "Bot configuration sections",
+				"tabs": {
+					"connection": "Connection & Status",
+					"governance": "Tasks & Governance",
+					"credentials": "Credentials & Actions"
+				},
+				"dangerTitle": "Credentials & Lifecycle",
+				"dangerHint": "Rotating credentials invalidates the current secret immediately; update your runner config and restart.",
+				"sessionLabel": "Session",
+				"dirLabel": "Directory",
+				"deliveryLabel": "Delivery"
 			}
 		}
 	}

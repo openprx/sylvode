@@ -121,6 +121,7 @@ async fn b3_final_archived_claim_line_with_indexed_reverse_restores_by_receipt()
         let named = crate::routes::form::transition_form_record(
             State(s.clone()),
             Extension(claims_for(u)),
+            None,
             Path((order.id, "finish".to_owned())),
         );
         session(u).scope(Box::pin(named)).await.unwrap();

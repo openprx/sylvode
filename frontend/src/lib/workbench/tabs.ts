@@ -115,6 +115,8 @@ export class TaskWorkbench {
 	onViewReady: ((key: string) => void) | null = null;
 	/** Called when opening a new item closed the least recently used saved tab. */
 	onReplaced: ((dropped: DroppedTab, title: string) => void) | null = null;
+	/** Called when a tab's title is updated after its resource loads. */
+	onTitleChanged: ((tab: TaskTab) => void) | null = null;
 	get current(): TaskState {
 		return get(this.store);
 	}
@@ -365,11 +367,17 @@ export class TaskWorkbench {
 			this.snapshots.set(key, value);
 	}
 	setTitle(key: string, title: string): void {
+		let matched: TaskTab | null = null;
 		this.store.update((state) => ({
 			...state,
-			tabs: state.tabs.map((tab) => (tab.key === key ? { ...tab, title } : tab))
+			tabs: state.tabs.map((tab) => {
+				if (tab.key !== key) return tab;
+				matched = tab.title === title ? tab : { ...tab, title };
+				return matched;
+			})
 		}));
 		this.persist();
+		if (matched) this.onTitleChanged?.(matched);
 	}
 	/** Reorder only tab metadata. Resource/session ownership and every tab object stay intact. */
 	moveTab(key: string, destination: number): boolean {

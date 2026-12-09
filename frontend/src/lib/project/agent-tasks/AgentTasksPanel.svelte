@@ -10,6 +10,7 @@
 		refreshNewest,
 		remainingCount
 	} from '../issue-detail/paging';
+	import Skeleton from '../../ui/skeleton/Skeleton.svelte';
 	import StateBlock from '../../ui/state-block/StateBlock.svelte';
 	import TaskRow from './TaskRow.svelte';
 
@@ -33,7 +34,7 @@
 	let failed = $state(false);
 	let moreFailed = $state(false);
 	let requestId = 0;
-	let loadedFor = '';
+	let loadedFor = $state('');
 
 	const remaining = $derived(remainingCount(total, tasks.length));
 
@@ -84,17 +85,24 @@
 	});
 </script>
 
-<!-- Shown only when the work item has agent tasks, or when loading them failed. -->
-{#if tasks.length > 0 || failed}
+<!-- Shown while initially checking for tasks, when the work item has agent tasks, or when loading failed. -->
+{#if (loading && loadedFor !== issueId) || tasks.length > 0 || failed}
 	<section class="panel" data-testid="agent-tasks-panel" aria-labelledby="agent-tasks-title">
 		<header class="head">
 			<h2 id="agent-tasks-title" class="title">{$t('agentTasks.title')}</h2>
-			<Button size="sm" loading={loading && tasks.length > 0} onclick={() => load(issueId)}>
-				{$t('agentTasks.refresh')}
-			</Button>
+			{#if tasks.length > 0 || failed}
+				<Button size="sm" loading={loading && tasks.length > 0} onclick={() => load(issueId)}>
+					{$t('agentTasks.refresh')}
+				</Button>
+			{/if}
 		</header>
 
-		{#if failed}
+		{#if loading && loadedFor !== issueId}
+			<div class="loading-rows" role="status" aria-label={$t('common.loading')}>
+				<Skeleton width="55%" height="14px" />
+				<Skeleton width="80%" height="12px" />
+			</div>
+		{:else if failed}
 			<StateBlock
 				kind="loadFailed"
 				thing={$t('agentTasks.things')}
@@ -150,5 +158,10 @@
 	.list {
 		display: flex;
 		flex-direction: column;
+	}
+	.loading-rows {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-2);
 	}
 </style>

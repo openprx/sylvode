@@ -6,7 +6,7 @@
 			"signOutBody": "Some task tabs have unsaved input. Signing out discards it and it cannot be restored.",
 			"signOutConfirm": "Discard and sign out",
 			"restoreTitle": "Restore default navigation?",
-			"restoreBody": "Your shortcuts are removed from the rail. The four main destinations stay.",
+			"restoreBody": "Your shortcuts are removed from the rail. The three main destinations stay.",
 			"restoreConfirm": "Restore navigation"
 		},
 		"content": {

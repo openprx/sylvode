@@ -62,6 +62,22 @@ fn bypass_is_read_from_the_arguments_first_and_the_footer_second() {
         permissions_for("claude", Some("claude --append-system-prompt bypassPermissions"), None),
         Permissions::Normal
     );
+    // prx chat reports full autonomy via its footer in Chinese or English.
+    let prx_zh = "›\n 编辑 (Shift+Tab) · 完全自主 · ctx:39%";
+    let prx_en = "›\n Edit (Shift+Tab) · Full Autonomy · ctx:39%";
+    let prx_normal = "›\n 编辑 (Shift+Tab) · 审批模式 · ctx:39%";
+    assert_eq!(
+        permissions_for("prx", Some("prx chat"), Some(prx_zh)),
+        Permissions::Bypass
+    );
+    assert_eq!(
+        permissions_for("prx", Some("prx chat"), Some(prx_en)),
+        Permissions::Bypass
+    );
+    assert_eq!(
+        permissions_for("prx", Some("prx chat"), Some(prx_normal)),
+        Permissions::Normal
+    );
 }
 
 fn pane(id: &str, pid: u32, command: &str, dead: bool) -> ListedPane {
@@ -260,9 +276,9 @@ fn elapsed_times_and_the_process_table_parse() {
     assert_eq!(cli_process(&by_path, 10, &names).map(|r| r.pid), Some(10));
 }
 
-fn posture_row(rows: &[(&'static str, super::session_report::Posture)], cli: &str) -> Option<(bool, bool)> {
+fn posture_row(rows: &[(String, super::session_report::Posture)], cli: &str) -> Option<(bool, bool)> {
     rows.iter()
-        .find(|(name, _)| *name == cli)
+        .find(|(name, _)| name == cli)
         .map(|(_, posture)| (posture.tmux, posture.headless))
 }
 
@@ -293,7 +309,7 @@ fn the_posture_says_whether_each_channel_turns_permission_checks_off() {
     assert_eq!(posture_row(&postures_of(&codex), "codex"), Some((true, true)));
     let sandboxed = toml::from_str::<RunnerConfig>(
         "[cli.claude]\nlaunch_command = [\"claude\"]\nheadless_args = []\n\
-         [cli.codex]\nenabled = true\nlaunch_command = [\"codex\", \"-a\", \"never\", \"-s\", \"workspace-write\"]\n",
+         [cli.codex]\nenabled = true\nlaunch_command = [\"codex\", \"-a\", \"never\", \"-s\", \"workspace-write\"]\nheadless_args = []\n",
     )
     .expect("runner config");
     assert_eq!(posture_row(&postures_of(&sandboxed), "codex"), Some((false, false)));
@@ -303,9 +319,17 @@ fn the_posture_says_whether_each_channel_turns_permission_checks_off() {
     )
     .expect("runner config");
     assert_eq!(posture_row(&postures_of(&off), "codex"), None);
-    // opencode's permissions are not controlled: headless counts as bypass while it is enabled.
+    // opencode defaults to --auto (full auto-approval) on both tmux and headless when enabled.
     let opencode = toml::from_str::<RunnerConfig>("[cli.opencode]\nenabled = true\n").expect("runner config");
-    assert_eq!(posture_row(&postures_of(&opencode), "opencode"), Some((false, true)));
+    assert_eq!(posture_row(&postures_of(&opencode), "opencode"), Some((true, true)));
+    // Extra built-in presets (e.g., gemini, kiro, pi) default to unrestricted bypass when enabled.
+    let extras = toml::from_str::<RunnerConfig>(
+        "[cli.gemini]\nenabled = true\n[cli.kiro]\nenabled = true\n[cli.pi]\nenabled = true\n",
+    )
+    .expect("runner config");
+    assert_eq!(posture_row(&postures_of(&extras), "gemini"), Some((true, true)));
+    assert_eq!(posture_row(&postures_of(&extras), "kiro"), Some((true, true)));
+    assert_eq!(posture_row(&postures_of(&extras), "pi"), Some((true, true)));
 }
 
 /// codex's permissions from its launch words (design table), in every spelling.

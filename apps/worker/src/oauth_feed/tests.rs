@@ -25,7 +25,10 @@ use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, FromQuer
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BATCH, PRUNE_BATCH, WRITER_LOCK_KEY, process_batch, prune_daily, run, run_once, sweep_feed};
+use super::{
+    BATCH, DraftRow, OutboxRow, PRUNE_BATCH, WRITER_LOCK_KEY, draft_subject, process_batch, prune_daily, run, run_once,
+    sweep_feed,
+};
 
 const URL_ENV: &str = "SYLVODE_TEST_DATABASE_URL";
 const ISSUER: &str = "http://127.0.0.1:18097";
@@ -826,43 +829,43 @@ async fn the_daily_prune_removes_what_is_past_its_retention_and_nothing_else() {
     scratch.drop_self().await;
 }
 
-/// Without `[oauth]` the writer does not run, but the outbox the triggers keep filling is kept in check.
+/// Without `[oauth]` the writer still drains the outbox into `oauth_event_feed` (serving bot event
+/// streams) and runs retention with `DEFAULT_RETENTION_DAYS` (7 days).
 #[tokio::test]
-async fn without_configuration_only_the_retention_runs() {
-    let scratch = scratch_or_skip!("disabled");
+async fn without_configuration_writer_drains_outbox_and_runs_retention() {
+    let scratch = scratch_or_skip!("no_oauth_cfg");
     let db = &scratch.db;
     let world = seed(db).await;
     insert_notification(db, &world, "recent", Some(world.project)).await;
-    insert_notification(db, &world, "old", Some(world.project)).await;
     exec(
         db,
-        "UPDATE oauth_event_outbox SET created_at = now() - interval '9 days' WHERE id = (SELECT min(id) FROM oauth_event_outbox)",
-        vec![],
+        "INSERT INTO oauth_event_feed (event_type, workspace_id, project_id, user_id, subject, occurred_at, created_at) \
+         VALUES ('task.created', $1, $2, NULL, '{}'::jsonb, now() - interval '9 days', now() - interval '9 days')",
+        vec![world.workspace.into(), world.project.into()],
     )
     .await;
-    let (_stop_tx, stop) = tokio::sync::watch::channel(false);
+    let (stop_tx, stop) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(run(db.clone(), None, stop));
-    let mut pruned = false;
+    let mut drained = false;
     for _ in 0..80 {
-        if count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await == 1 {
-            pruned = true;
+        if count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await == 0
+            && count(db, "SELECT count(*) AS n FROM oauth_event_feed").await == 1
+        {
+            drained = true;
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    task.abort();
-    assert!(pruned, "the stale outbox row was deleted");
-    assert_eq!(
-        count(db, "SELECT count(*) AS n FROM oauth_event_outbox").await,
-        1,
-        "the recent one stays"
+    let _ = stop_tx.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
+    assert!(
+        drained,
+        "the outbox row was moved to the feed and the stale feed row was pruned"
     );
-    assert_eq!(
-        count(db, "SELECT count(*) AS n FROM oauth_event_feed").await,
-        0,
-        "nothing is written to the feed"
-    );
+    let rows = feed(db).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].event_type, "notification.created");
+    assert_eq!(rows[0].subject["content"], "recent");
     scratch.drop_self().await;
 }
 
@@ -1069,5 +1072,120 @@ async fn a_domain_write_reaches_a_connected_client_within_the_bound() {
 
     writer.abort();
     server.abort();
+    scratch.drop_self().await;
+}
+
+#[test]
+fn draft_subject_projects_approval_requested_and_resolved_without_raw_spec() {
+    let draft_id = Uuid::new_v4();
+    let author_id = Uuid::new_v4();
+    let reviewer_id = Uuid::new_v4();
+    let ws_id = Uuid::new_v4();
+    let draft = DraftRow {
+        id: draft_id,
+        kind: "app_assembly".to_owned(),
+        target: json!({"title": "Fallback Target Title"}),
+        spec: json!({
+            "title": "Coffee Shop Storefront",
+            "summary": "Create spaces and checkout form",
+            "api_secret": "sk_live_MUST_NOT_APPEAR"
+        }),
+        author_id,
+        author_name: Some("Alice".to_owned()),
+        note: Some("Ready for approval".to_owned()),
+        review_digest: "sha256-digest-0123".to_owned(),
+        status: "approved".to_owned(),
+        reviewed_by: Some(reviewer_id),
+        reviewer_name: Some("Simon".to_owned()),
+        review_comment: Some("Looks good".to_owned()),
+        expires_at: None,
+    };
+
+    let req_outbox = OutboxRow {
+        id: 1,
+        source: "artefact_draft".to_owned(),
+        source_id: draft_id,
+        event_type: "approval.requested".to_owned(),
+        workspace_id: ws_id,
+        project_id: None,
+        user_id: None,
+        detail: json!({"to": "pending", "kind": "app_assembly"}),
+        created_at: platform::timestamp::Timestamp::now(),
+    };
+    let req_subject = draft_subject(&req_outbox, &draft);
+    assert_eq!(req_subject["kind"], "approval");
+    assert_eq!(req_subject["draft_id"], json!(draft_id));
+    assert_eq!(req_subject["draft_kind"], "app_assembly");
+    assert_eq!(req_subject["title"], "Coffee Shop Storefront");
+    assert_eq!(req_subject["summary"], "Ready for approval");
+    assert_eq!(req_subject["status"], "pending");
+    assert_eq!(req_subject["review_digest"], "sha256-digest-0123");
+    assert_eq!(req_subject["actor"], json!({"id": author_id, "name": "Alice"}));
+    assert!(req_subject.get("decision").is_none());
+    assert!(!req_subject.to_string().contains("sk_live_MUST_NOT_APPEAR"));
+
+    let res_outbox = OutboxRow {
+        id: 2,
+        source: "artefact_draft".to_owned(),
+        source_id: draft_id,
+        event_type: "approval.resolved".to_owned(),
+        workspace_id: ws_id,
+        project_id: None,
+        user_id: None,
+        detail: json!({"from": "pending", "to": "approved", "kind": "app_assembly"}),
+        created_at: platform::timestamp::Timestamp::now(),
+    };
+    let res_subject = draft_subject(&res_outbox, &draft);
+    assert_eq!(res_subject["status"], "approved");
+    assert_eq!(res_subject["decision"], "approved");
+    assert_eq!(res_subject["comment"], "Looks good");
+    assert_eq!(res_subject["actor"], json!({"id": reviewer_id, "name": "Simon"}));
+    assert!(!res_subject.to_string().contains("sk_live_MUST_NOT_APPEAR"));
+}
+
+#[tokio::test]
+async fn artefact_draft_triggers_emit_approval_requested_and_resolved() {
+    let scratch = scratch_or_skip!("draft_approval_events");
+    let db = &scratch.db;
+    let world = seed(db).await;
+    let draft_id = Uuid::new_v4();
+
+    exec(
+        db,
+        "INSERT INTO artefact_drafts \
+         (id, workspace_id, project_id, kind, target, spec, author_kind, author_id, note, validation, review_digest, status) \
+         VALUES ($1, $2, NULL, 'app_assembly', '{}'::jsonb, $3, 'user', $4, 'Propose shop', '{\"valid\":true}'::jsonb, 'digest-abc', 'pending')",
+        vec![
+            draft_id.into(),
+            world.workspace.into(),
+            json!({"title": "Shop Assembly"}).into(),
+            world.user.into(),
+        ],
+    )
+    .await;
+
+    let report = run_once(db).await.expect("writer");
+    assert_eq!((report.moved, report.dropped), (1, 0));
+    let rows = feed(db).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].event_type, "approval.requested");
+    assert_eq!(rows[0].subject["draft_id"], json!(draft_id));
+    assert_eq!(rows[0].subject["review_digest"], "digest-abc");
+    assert_eq!(rows[0].subject["title"], "Shop Assembly");
+
+    exec(
+        db,
+        "UPDATE artefact_drafts SET status = 'approved', reviewed_by = $1, reviewed_at = now(), review_comment = 'Ship it' WHERE id = $2",
+        vec![world.user.into(), draft_id.into()],
+    )
+    .await;
+
+    let report2 = run_once(db).await.expect("writer");
+    assert_eq!((report2.moved, report2.dropped), (1, 0));
+    let rows2 = feed(db).await;
+    assert_eq!(rows2.len(), 2);
+    assert_eq!(rows2[1].event_type, "approval.resolved");
+    assert_eq!(rows2[1].subject["decision"], "approved");
+    assert_eq!(rows2[1].subject["comment"], "Ship it");
     scratch.drop_self().await;
 }

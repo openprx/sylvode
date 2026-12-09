@@ -169,11 +169,11 @@ impl TaskMessage<'_> {
             _ => String::new(),
         };
         Ok(format!(
-            "[Sylvode task] id={} attempt={}/{}\nProject: {}\n{subject}\nReason: {reason}{retry}\nDo this:\n\
-             1. Call sylvode_task_get with this id and attempt.\n\
-             2. Call sylvode_task_ack with a short plan, then start work at once.\n\
-             3. Call sylvode_task_progress at each milestone and at least every 10 minutes.\n\
-             4. End with sylvode_task_complete, or sylvode_task_fail with the reason.",
+            "[Sylvode task] task_id={} attempt={}/{}\nProject: {}\n{subject}\nReason: {reason}{retry}\nDo this:\n\
+             1. Call sylvode_task_get with task_id and attempt.\n\
+             2. Call sylvode_task_ack with task_id, attempt, and plan, then start work at once.\n\
+             3. Call sylvode_task_progress with task_id, attempt, and note at each milestone and at least every 10 minutes.\n\
+             4. End with sylvode_task_complete (task_id, attempt, outcome: done|needs_review|no_change, summary, optional mentions) or sylvode_task_fail (task_id, attempt, reason).",
             self.id.hyphenated(),
             self.attempt,
             self.max_attempts,
@@ -190,8 +190,8 @@ fn issue_line(identifier: &Identifier, title: &str) -> String {
 #[must_use]
 pub fn reminder_not_acknowledged(id: &Uuid, attempt: u32) -> String {
     format!(
-        "[Sylvode reminder] Task id={} attempt={attempt} is not acknowledged.\n\
-         Call sylvode_task_ack now, or sylvode_task_fail if you cannot do it.",
+        "[Sylvode reminder] Task task_id={} attempt={attempt} is not acknowledged.\n\
+         Call sylvode_task_ack (task_id, attempt, plan) now, or sylvode_task_fail (task_id, attempt, reason) if you cannot do it.",
         id.hyphenated()
     )
 }
@@ -200,8 +200,8 @@ pub fn reminder_not_acknowledged(id: &Uuid, attempt: u32) -> String {
 #[must_use]
 pub fn reminder_still_open(id: &Uuid, attempt: u32) -> String {
     format!(
-        "[Sylvode reminder] Task id={} attempt={attempt} is still open.\n\
-         Call sylvode_task_complete or sylvode_task_fail now.",
+        "[Sylvode reminder] Task task_id={} attempt={attempt} is still open.\n\
+         Call sylvode_task_complete (task_id, attempt, outcome: done|needs_review|no_change, summary) or sylvode_task_fail (task_id, attempt, reason) now.",
         id.hyphenated()
     )
 }

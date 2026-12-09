@@ -262,6 +262,17 @@ pub async fn update_site(
         titled
     };
     tx.commit().await?;
+    state
+        .cache()
+        .invalidate_key(&state.site_slug_cache_key(&site.slug))
+        .await;
+    if row.slug != site.slug {
+        state
+            .cache()
+            .invalidate_key(&state.site_slug_cache_key(&row.slug))
+            .await;
+    }
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(site_body(&state, &row).await?).into_response())
 }
 
@@ -270,6 +281,11 @@ async fn set_status(state: &AppState, who: &Who, id: Uuid, status: &str) -> Resu
     let row = store::set_status(&state.db, site.id, status)
         .await?
         .ok_or_else(|| ApiError::not_found("site not found"))?;
+    state
+        .cache()
+        .invalidate_key(&state.site_slug_cache_key(&site.slug))
+        .await;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     site_body(state, &row).await
 }
 
@@ -367,6 +383,11 @@ pub async fn put_settings(
     let row = store::update_settings(&state.db, site.id, &Value::Object(settings))
         .await?
         .ok_or_else(|| ApiError::not_found("site not found"))?;
+    state
+        .cache()
+        .invalidate_key(&state.site_slug_cache_key(&site.slug))
+        .await;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(site_body(&state, &row).await?))
 }
 
@@ -394,6 +415,11 @@ pub async fn delete_site(
         ));
     }
     tx.commit().await?;
+    state
+        .cache()
+        .invalidate_key(&state.site_slug_cache_key(&site.slug))
+        .await;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(json!({ "id": site.id })))
 }
 
@@ -741,6 +767,7 @@ pub async fn update_page(
         store::delete_unused_site_layout(&tx, old).await?;
     }
     tx.commit().await?;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(updated).into_response())
 }
 
@@ -762,6 +789,7 @@ pub async fn delete_page(
     store::delete_page(&tx, page.id).await?;
     store::delete_unused_site_layout(&tx, page.layout_id).await?;
     tx.commit().await?;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(json!({ "id": page.id })).into_response())
 }
 
@@ -880,6 +908,7 @@ pub async fn create_binding(
     let row = store::insert_binding(&state.db, site.id, &key, form_id, &stored)
         .await?
         .ok_or_else(|| ApiError::conflict_coded("binding_exists", "a binding with this key already exists", None))?;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(binding_body(&row)))
 }
 
@@ -899,6 +928,7 @@ pub async fn put_binding(
     let row = store::replace_binding(&state.db, site.id, &key, form_id, &stored)
         .await?
         .ok_or_else(|| ApiError::not_found("binding not found"))?;
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(binding_body(&row)))
 }
 
@@ -913,6 +943,7 @@ pub async fn delete_binding(
     if !store::delete_binding(&state.db, site.id, &key).await? {
         return Err(ApiError::not_found("binding not found"));
     }
+    state.cache().bump_epoch(&format!("site_meta:{}", site.id)).await;
     Ok(ApiResponse::success(json!({ "site_id": site.id, "binding_key": key })))
 }
 

@@ -408,7 +408,9 @@ async fn a_task_is_typed_into_a_session_the_runner_created_and_the_next_waits_it
         (Some("tmux"), Some("SVWL-claude"), Some(1))
     );
     let second = Fixture::deliver(server.url("/webhook"), T2).await;
-    assert_eq!(second["queue_position"], 2, "{second}");
+    // T1 may still be queued (session starting) or already popped into `current`, so T2 lands at
+    // position 2 or 1 respectively while still waiting for T1 to finish.
+    assert!(matches!(second["queue_position"].as_u64(), Some(1 | 2)), "{second}");
 
     // The first task is typed in as one bracketed paste: the whole message, in order.
     let typed = fx.wait_typed(1, 40).await;
@@ -426,7 +428,7 @@ async fn a_task_is_typed_into_a_session_the_runner_created_and_the_next_waits_it
             .join("\n")
     );
     assert!(
-        typed[0].contains(&format!("[Sylvode task] id={T1} attempt=1/3")),
+        typed[0].contains(&format!("[Sylvode task] task_id={T1} attempt=1/3")),
         "{typed:?}"
     );
     assert!(
@@ -794,9 +796,9 @@ async fn restart_keeps_a_pushed_task(configured: Option<&str>) {
         fx.start_operator_session(name);
     }
     fx.set_view(T1, true, true);
-    // With a bot session the second task comes from another project of the bot.
+    // With a bot session the second task comes from another project of the bot on the tmux channel.
     if configured.is_some() {
-        fx.set_view_b(T2, "headless", true, false);
+        fx.set_view_b(T2, "tmux", true, false);
     } else {
         fx.set_view(T2, true, false);
     }

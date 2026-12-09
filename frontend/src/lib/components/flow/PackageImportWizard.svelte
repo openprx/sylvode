@@ -341,16 +341,21 @@
 							{$t(UPLOAD_STATE_KEYS[snap.uploadState])}
 						</p>
 						{#if snap.artifact}
-							<dl class="grid grid-cols-1 gap-2 text-support">
-								<div>
-									<dt class="text-fg-muted">
-										{$t('flow.import.packageSha256')}
-									</dt>
-									<dd class="break-all font-mono text-meta text-fg">
-										{snap.artifact.package_sha256}
-									</dd>
-								</div>
-							</dl>
+							<details class="rounded-control border border-line bg-surface p-3">
+								<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+									{$t('uxWork.flow.technicalDetails')}
+								</summary>
+								<dl class="mt-2 grid grid-cols-1 gap-2 text-support">
+									<div>
+										<dt class="text-fg-muted">
+											{$t('flow.import.packageSha256')}
+										</dt>
+										<dd class="break-all font-mono text-meta text-fg">
+											{snap.artifact.package_sha256}
+										</dd>
+									</div>
+								</dl>
+							</details>
 						{/if}
 						<div class="flex flex-col gap-3 sm:flex-row">
 							{#if snap.uploadState === 'uploading'}
@@ -585,47 +590,6 @@
 												{summary.document_count}
 											</dd>
 										</div>
-										<div>
-											<dt class="text-fg-muted">
-												{$t('flow.import.preview.manifest.schema')}
-											</dt>
-											<dd class="text-fg" data-testid="flow-import-manifest-schema">
-												{summary.package_schema}
-											</dd>
-										</div>
-										<div>
-											<dt class="text-fg-muted">
-												{$t('flow.import.preview.manifest.engine')}
-											</dt>
-											<dd class="break-all text-fg" data-testid="flow-import-manifest-engine">
-												{$t('flow.import.preview.manifest.engineValue', {
-													values: {
-														name: summary.engine.name,
-														version: summary.engine.crate_version,
-														wire: String(summary.engine.wire_format_version)
-													}
-												})}
-											</dd>
-										</div>
-										{#if summary.source}
-											<div class="md:col-span-2">
-												<dt class="text-fg-muted">
-													{$t('flow.package.sourceProvenance')}
-												</dt>
-												<dd
-													class="break-all font-mono text-meta text-fg"
-													data-testid="flow-import-source-provenance"
-												>
-													{#if summary.source.scope_id}<span class="block"
-															>{$t('flow.package.sourceScope')}: {summary.source.scope_id}</span
-														>{/if}
-													{#if summary.source.workspace_id}<span class="block"
-															>{$t('flow.package.sourceWorkspace')}: {summary.source
-																.workspace_id}</span
-														>{/if}
-												</dd>
-											</div>
-										{/if}
 										<div class="md:col-span-2">
 											<dt class="text-fg-muted">
 												{$t('flow.import.preview.manifest.projects')}
@@ -648,40 +612,6 @@
 								</section>
 							{/if}
 							<dl class="grid grid-cols-1 gap-3 text-support md:grid-cols-2">
-								<div class="md:col-span-2">
-									<dt class="text-fg-muted">
-										{$t('flow.import.packageSha256')}
-									</dt>
-									<dd
-										class="break-all font-mono text-meta text-fg"
-										data-testid="flow-import-preview-sha"
-									>
-										{preview.package_sha256}
-									</dd>
-								</div>
-								<div class="md:col-span-2">
-									<dt class="text-fg-muted">
-										{$t('flow.import.mappingHash')}
-									</dt>
-									<dd class="break-all font-mono text-meta text-fg">
-										{preview.mapping_hash}
-									</dd>
-								</div>
-								<div class="md:col-span-2">
-									<details>
-										<summary class="cursor-pointer text-meta text-fg-muted">
-											{$t('flow.panel.technicalDetails')}
-										</summary>
-										<dl class="mt-2">
-											<dt class="text-fg-muted">
-												{$t('flow.import.preview.packageId')}
-											</dt>
-											<dd class="break-all font-mono text-meta text-fg">
-												{preview.package_id}
-											</dd>
-										</dl>
-									</details>
-								</div>
 								<div>
 									<dt class="text-fg-muted">
 										{$t('flow.import.preview.objectMapping')}
@@ -775,6 +705,83 @@
 									</dd>
 								</div>
 							</dl>
+							<details class="rounded-control border border-line bg-surface p-3">
+								<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+									{$t('uxWork.flow.technicalDetails')}
+								</summary>
+								<dl class="mt-2 grid grid-cols-1 gap-3 text-support md:grid-cols-2">
+									{#if summary}
+										<div>
+											<dt class="text-fg-muted">
+												{$t('flow.import.preview.manifest.schema')}
+											</dt>
+											<dd class="text-fg" data-testid="flow-import-manifest-schema">
+												{summary.package_schema}
+											</dd>
+										</div>
+										<div>
+											<dt class="text-fg-muted">
+												{$t('flow.import.preview.manifest.engine')}
+											</dt>
+											<dd class="break-all text-fg" data-testid="flow-import-manifest-engine">
+												{$t('flow.import.preview.manifest.engineValue', {
+													values: {
+														name: summary.engine.name,
+														version: summary.engine.crate_version,
+														wire: String(summary.engine.wire_format_version)
+													}
+												})}
+											</dd>
+										</div>
+										{#if summary.source}
+											<div class="md:col-span-2">
+												<dt class="text-fg-muted">
+													{$t('flow.package.sourceProvenance')}
+												</dt>
+												<dd
+													class="break-all font-mono text-meta text-fg"
+													data-testid="flow-import-source-provenance"
+												>
+													{#if summary.source.scope_id}<span class="block"
+															>{$t('flow.package.sourceScope')}: {summary.source.scope_id}</span
+														>{/if}
+													{#if summary.source.workspace_id}<span class="block"
+															>{$t('flow.package.sourceWorkspace')}: {summary.source
+																.workspace_id}</span
+														>{/if}
+												</dd>
+											</div>
+										{/if}
+									{/if}
+									<div class="md:col-span-2">
+										<dt class="text-fg-muted">
+											{$t('flow.import.packageSha256')}
+										</dt>
+										<dd
+											class="break-all font-mono text-meta text-fg"
+											data-testid="flow-import-preview-sha"
+										>
+											{preview.package_sha256}
+										</dd>
+									</div>
+									<div class="md:col-span-2">
+										<dt class="text-fg-muted">
+											{$t('flow.import.mappingHash')}
+										</dt>
+										<dd class="break-all font-mono text-meta text-fg">
+											{preview.mapping_hash}
+										</dd>
+									</div>
+									<div class="md:col-span-2">
+										<dt class="text-fg-muted">
+											{$t('flow.import.preview.packageId')}
+										</dt>
+										<dd class="break-all font-mono text-meta text-fg">
+											{preview.package_id}
+										</dd>
+									</div>
+								</dl>
+							</details>
 						{/if}
 						{#if snap.preview || snap.previewState === 'failed'}
 							<button
@@ -790,27 +797,6 @@
 				{:else if snap.step === 'confirm' && snap.preview}
 					{@const preview = snap.preview}
 					<div class="mt-3 space-y-4">
-						<div>
-							<label for="flow-import-confirm-hash" class="block text-support font-medium text-fg">
-								{$t('flow.import.packageSha256')}
-							</label>
-							<div class="mt-1 flex flex-col gap-2 sm:flex-row">
-								<input
-									id="flow-import-confirm-hash"
-									class="{fieldClass} font-mono text-meta"
-									readonly
-									value={preview.package_sha256}
-									data-testid="flow-import-confirm-hash"
-								/>
-								<button
-									type="button"
-									class={buttonSecondary}
-									onclick={() => void copyHash(preview.package_sha256)}
-								>
-									{copied ? $t('flow.import.confirm.copied') : $t('flow.import.confirm.copy')}
-								</button>
-							</div>
-						</div>
 						<p class="text-support text-fg">
 							{$t('flow.import.confirm.summary', {
 								values: {
@@ -819,6 +805,35 @@
 								}
 							})}
 						</p>
+						<details class="rounded-control border border-line bg-surface p-3">
+							<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+								{$t('uxWork.flow.technicalDetails')}
+							</summary>
+							<div class="mt-2">
+								<label
+									for="flow-import-confirm-hash"
+									class="block text-meta font-medium text-fg-muted"
+								>
+									{$t('flow.import.packageSha256')}
+								</label>
+								<div class="mt-1 flex flex-col gap-2 sm:flex-row">
+									<input
+										id="flow-import-confirm-hash"
+										class="{fieldClass} font-mono text-meta"
+										readonly
+										value={preview.package_sha256}
+										data-testid="flow-import-confirm-hash"
+									/>
+									<button
+										type="button"
+										class={buttonSecondary}
+										onclick={() => void copyHash(preview.package_sha256)}
+									>
+										{copied ? $t('flow.import.confirm.copied') : $t('flow.import.confirm.copy')}
+									</button>
+								</div>
+							</div>
+						</details>
 						<label class="flex min-h-11 cursor-pointer items-center gap-3 text-support">
 							<input
 								type="checkbox"

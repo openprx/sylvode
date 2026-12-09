@@ -6,7 +6,6 @@
 		ArrowDown,
 		ArrowUp,
 		Copy,
-		GripVertical,
 		PanelLeftOpen,
 		Plus,
 		Save,
@@ -31,16 +30,37 @@
 		UniversalForm
 	} from '#lib/api/forms.js';
 	import CommerceFieldSettings from './CommerceFieldSettings.svelte';
+	import SelectOptionsEditor from './SelectOptionsEditor.svelte';
 	import type { CommerceCapabilities } from '#lib/forms/commerce.js';
+	import { humanizeKey } from '#lib/forms/ux-helpers.js';
 	import FieldRulesEditor from '#lib/components/forms/FieldRulesEditor.svelte';
+
+	const DEPENDENCY_SOURCE_KEYS: Readonly<Record<string, string>> = {
+		title_template: 'forms.ux.dependencySources.title_template',
+		detail_layout: 'forms.ux.dependencySources.detail_layout',
+		schema_field: 'forms.ux.dependencySources.schema_field',
+		view: 'forms.ux.dependencySources.view',
+		rule: 'forms.ux.dependencySources.rule',
+		relation: 'forms.ux.dependencySources.relation',
+		site_projection: 'forms.ux.dependencySources.site_projection'
+	};
+
+	function dependencySourceLabel(sourceType: string): string {
+		const key = DEPENDENCY_SOURCE_KEYS[sourceType];
+		return key ? $t(key) : humanizeKey(sourceType) || sourceType;
+	}
+	import { parseFields, parseOptionsText } from '#lib/forms/designer-schema.js';
 	import { errorMessage } from '#lib/forms/field-errors.js';
+	import { fieldLabel } from '#lib/forms/field-options.js';
 	import type { FieldDraft } from '#lib/forms/page-types.js';
 	import type { CheckContext } from '#lib/forms/record-checks.js';
 	import { checkDefaultCel, type DefaultMode } from '#lib/forms/rule-drafts.js';
 	import { loadSecretSwitches } from '#lib/forms/secret.js';
+	import { uniqueSlugKey } from '#lib/forms/ux-helpers.js';
 
 	interface Props {
 		form: UniversalForm;
+		forms?: UniversalForm[];
 		caps: CommerceCapabilities;
 		onValidateSchema: () => Promise<void>;
 		fieldDrafts: FieldDraft[];
@@ -74,6 +94,7 @@
 
 	let {
 		form,
+		forms = [],
 		fieldDrafts,
 		caps,
 		onValidateSchema,
@@ -101,6 +122,25 @@
 	}: Props = $props();
 
 	const selectedField = $derived(fieldDrafts[selectedIndex] ?? fieldDrafts[0] ?? null);
+	let manualKeyRows = $state<string[]>([]);
+	let validatingSchema = $state(false);
+
+	async function handleValidateSchema() {
+		validatingSchema = true;
+		try {
+			await onValidateSchema();
+		} finally {
+			validatingSchema = false;
+		}
+	}
+	const relationTargetForm = $derived(
+		selectedField?.relationFormKey
+			? (forms.find((item) => item.key === selectedField.relationFormKey) ?? null)
+			: null
+	);
+	const relationTargetFields = $derived(
+		relationTargetForm ? parseFields(relationTargetForm.schema) : []
+	);
 	const selectedValueCount = $derived(selectedFieldUsage?.value_count ?? 0);
 	const selectedIndexedCount = $derived(selectedFieldUsage?.indexed_count ?? 0);
 	const selectedDependencyCount = $derived(selectedFieldDependencies.length);
@@ -250,28 +290,55 @@
 		{ value: 'value', label: $t('lowcode.forms.designer.defaultFixed') },
 		{ value: 'cel', label: $t('lowcode.forms.designer.defaultCel') }
 	]);
-	const formulaOpOptions = [
-		'add',
-		'sum',
-		'subtract',
-		'multiply',
-		'divide',
-		'min',
-		'max',
-		'count',
-		'child_sum',
-		'child_count',
-		'child_min',
-		'child_max',
-		'rollup_sum',
-		'rollup_count',
-		'rollup_min',
-		'rollup_max'
-	].map((op) => ({ value: op, label: op }));
+	const formulaOpOptions = $derived(
+		[
+			'add',
+			'sum',
+			'subtract',
+			'multiply',
+			'divide',
+			'min',
+			'max',
+			'count',
+			'child_sum',
+			'child_count',
+			'child_min',
+			'child_max',
+			'rollup_sum',
+			'rollup_count',
+			'rollup_min',
+			'rollup_max'
+		].map((op) => ({ value: op, label: $t(`forms.ux.formulaOps.${op}`) }))
+	);
 
 	function updateSelected(patch: Partial<FieldDraft>) {
 		if (!selectedField) return;
 		onUpdateField?.(selectedIndex, patch);
+	}
+
+	function handleSelectedLabelInput(nextLabel: string) {
+		if (!selectedField) return;
+		const rowId = fieldRowKey(selectedField, selectedIndex);
+		if (!selectedField.field_id && !manualKeyRows.includes(rowId)) {
+			const siblingKeys = fieldDrafts
+				.filter((_, itemIndex) => itemIndex !== selectedIndex)
+				.map((item) => item.key);
+			const nextKey = nextLabel.trim()
+				? uniqueSlugKey(nextLabel, siblingKeys, selectedField.type || 'field')
+				: '';
+			updateSelected({ label: nextLabel, key: nextKey });
+			return;
+		}
+		updateSelected({ label: nextLabel });
+	}
+
+	function handleSelectedKeyInput(nextKey: string) {
+		if (!selectedField) return;
+		const rowId = fieldRowKey(selectedField, selectedIndex);
+		if (!manualKeyRows.includes(rowId)) {
+			manualKeyRows = [...manualKeyRows, rowId];
+		}
+		updateSelected({ key: nextKey });
 	}
 
 	/** Saved fields keep their row across moves; unsaved ones have no id yet and key by position. */
@@ -443,11 +510,10 @@
 						>
 							<button
 								type="button"
-								class="grid min-w-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-3 rounded-control text-left"
+								class="flex min-w-0 items-center rounded-control text-left"
 								aria-current={index === selectedIndex ? 'true' : undefined}
 								onclick={() => onSelectField?.(index)}
 							>
-								<GripVertical class="h-4 w-4 text-fg-muted" aria-hidden="true" />
 								<span class="min-w-0">
 									<span
 										class="flex min-w-0 flex-wrap items-center gap-1.5 text-support font-medium text-fg"
@@ -474,7 +540,9 @@
 										{/if}
 									</span>
 									<span class="mt-0.5 block truncate font-mono text-meta text-fg-muted">
-										{field.key || 'field_key'} · {$t(`forms.fieldTypes.${field.type}`)}
+										{field.key || $t('forms.ux.fieldKeyPlaceholder')} · {$t(
+											`forms.fieldTypes.${field.type}`
+										)}
 									</span>
 								</span>
 							</button>
@@ -528,7 +596,9 @@
 				</p>
 				{#if selectedField}
 					<p class="mt-0.5 truncate font-mono text-meta text-fg-muted">
-						{selectedField.key || 'field_key'} · {$t(`forms.fieldTypes.${selectedField.type}`)}
+						{selectedField.key || $t('forms.ux.fieldKeyPlaceholder')} · {$t(
+							`forms.fieldTypes.${selectedField.type}`
+						)}
 					</p>
 				{/if}
 			</div>
@@ -567,14 +637,7 @@
 					label={$t('forms.fieldLabel')}
 					error={issueText('/label')}
 					value={selectedField.label}
-					oninput={(event) => updateSelected({ label: event.currentTarget.value })}
-				/>
-				<TextField
-					label={$t('forms.fieldKey')}
-					error={issueText('/key')}
-					style="font-family: var(--font-mono)"
-					value={selectedField.key}
-					oninput={(event) => updateSelected({ key: event.currentTarget.value })}
+					oninput={(event) => handleSelectedLabelInput(event.currentTarget.value)}
 				/>
 				<Select
 					label={$t('forms.fieldType')}
@@ -611,59 +674,42 @@
 					/>
 					{$t('forms.required')}
 				</label>
+				<details
+					class="rounded-card border border-line bg-nav p-2.5"
+					open={Boolean(issueText('/key'))}
+					data-field-inspector-advanced-key
+				>
+					<summary
+						class="flex cursor-pointer items-center justify-between gap-2 text-meta font-medium text-fg-muted"
+					>
+						<span>{$t('forms.ux.advancedFieldSettings')}</span>
+						<span class="truncate font-mono text-caption"
+							>{selectedField.key || $t('forms.ux.fieldKeyPlaceholder')}</span
+						>
+					</summary>
+					<div class="mt-2.5 space-y-1.5">
+						<TextField
+							label={$t('forms.fieldKey')}
+							error={issueText('/key')}
+							style="font-family: var(--font-mono)"
+							value={selectedField.key}
+							oninput={(event) => handleSelectedKeyInput(event.currentTarget.value)}
+						/>
+						{#if !selectedField.field_id}
+							<p class="text-caption text-fg-muted">{$t('forms.ux.autoGeneratedKeyHint')}</p>
+						{/if}
+					</div>
+				</details>
 				{#if selectedField.type === 'single_select' || selectedField.type === 'multi_select'}
-					<Textarea
-						label={$t('forms.optionList')}
-						rows={5}
-						value={selectedField.optionsText}
-						oninput={(event) => updateSelected({ optionsText: event.currentTarget.value })}
-					/>
-					<Textarea
-						label={$t('forms.optionColors')}
-						rows={4}
-						style="font-family: var(--font-mono)"
-						value={selectedField.optionColorsText}
-						placeholder={$t('forms.optionColorsPlaceholder')}
-						oninput={(event) => updateSelected({ optionColorsText: event.currentTarget.value })}
-						data-option-colors-input={selectedField.key}
-					/>
-					<Textarea
-						label={$t('forms.optionDisabled')}
-						rows={4}
-						style="font-family: var(--font-mono)"
-						value={selectedField.optionDisabledText}
-						placeholder={$t('forms.optionDisabledPlaceholder')}
-						oninput={(event) => updateSelected({ optionDisabledText: event.currentTarget.value })}
-						data-option-disabled-input={selectedField.key}
-					/>
-					<Textarea
-						label={$t('forms.optionArchived')}
-						rows={4}
-						style="font-family: var(--font-mono)"
-						value={selectedField.optionArchivedText}
-						placeholder={$t('forms.optionArchivedPlaceholder')}
-						oninput={(event) => updateSelected({ optionArchivedText: event.currentTarget.value })}
-						data-option-archived-input={selectedField.key}
-						data-option-archived-state={selectedField.optionArchivedText}
-					/>
-					<Textarea
-						label={$t('forms.optionDescriptions')}
-						rows={4}
-						style="font-family: var(--font-mono)"
-						value={selectedField.optionDescriptionsText}
-						placeholder={$t('forms.optionDescriptionsPlaceholder')}
-						oninput={(event) =>
-							updateSelected({ optionDescriptionsText: event.currentTarget.value })}
-						data-option-descriptions-input={selectedField.key}
-					/>
-					<Textarea
-						label={$t('forms.optionGroups')}
-						rows={4}
-						style="font-family: var(--font-mono)"
-						value={selectedField.optionGroupsText}
-						placeholder={$t('forms.optionGroupsPlaceholder')}
-						oninput={(event) => updateSelected({ optionGroupsText: event.currentTarget.value })}
-						data-option-groups-input={selectedField.key}
+					<SelectOptionsEditor
+						fieldKey={selectedField.key}
+						optionsText={selectedField.optionsText}
+						optionColorsText={selectedField.optionColorsText}
+						optionDisabledText={selectedField.optionDisabledText}
+						optionArchivedText={selectedField.optionArchivedText}
+						optionDescriptionsText={selectedField.optionDescriptionsText}
+						optionGroupsText={selectedField.optionGroupsText}
+						onchange={(patch) => updateSelected(patch)}
 					/>
 				{/if}
 				{#if selectedField.type === 'amount'}
@@ -767,14 +813,17 @@
 						label={$t('forms.computedResult')}
 						options={['int', 'decimal', 'string', 'bool', 'timestamp'].map((value) => ({
 							value,
-							label: value
+							label: $t(`forms.ux.computedResults.${value}`)
 						}))}
 						error={issueText('/computed/result')}
 						value={selectedField.computedResult ?? 'string'}
 						onchange={(next) => next !== null && updateSelected({ computedResult: next })}
 					/>
-					<Button size="sm" variant="secondary" onclick={onValidateSchema}
-						>{$t('forms.commerce.validate')}</Button
+					<Button
+						size="sm"
+						variant="secondary"
+						loading={validatingSchema}
+						onclick={handleValidateSchema}>{$t('forms.commerce.validate')}</Button
 					>
 				{/if}
 				{#if selectedField.type === 'relation' || selectedField.type === 'child_table'}
@@ -783,17 +832,42 @@
 							{$t('forms.relationConfig')}
 						</p>
 						<div class="grid grid-cols-2 gap-3">
-							<TextField
-								label={$t('forms.targetForm')}
-								style="font-family: var(--font-mono)"
-								value={selectedField.relationFormKey}
-								oninput={(event) => updateSelected({ relationFormKey: event.currentTarget.value })}
-							/>
+							{#if forms.length > 0}
+								<label class="space-y-1">
+									<span class="block text-meta font-medium text-fg-muted"
+										>{$t('forms.targetForm')}</span
+									>
+									<select
+										class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+										value={selectedField.relationFormKey}
+										onchange={(event) =>
+											updateSelected({ relationFormKey: event.currentTarget.value })}
+									>
+										<option value="">{$t('forms.ux.selectTargetForm')}</option>
+										{#each forms as item (item.id)}
+											<option value={item.key}>{item.name}</option>
+										{/each}
+										{#if selectedField.relationFormKey && !forms.some((item) => item.key === selectedField.relationFormKey)}
+											<option value={selectedField.relationFormKey}>
+												{selectedField.relationFormKey}
+											</option>
+										{/if}
+									</select>
+								</label>
+							{:else}
+								<TextField
+									label={$t('forms.targetForm')}
+									style="font-family: var(--font-mono)"
+									value={selectedField.relationFormKey}
+									oninput={(event) =>
+										updateSelected({ relationFormKey: event.currentTarget.value })}
+								/>
+							{/if}
 							<Select
 								label={$t('forms.relationType')}
 								options={[
-									{ value: 'relation', label: 'relation' },
-									{ value: 'parent_child', label: 'parent_child' }
+									{ value: 'relation', label: $t('forms.ux.relationTypes.relation') },
+									{ value: 'parent_child', label: $t('forms.ux.relationTypes.parent_child') }
 								]}
 								value={selectedField.type === 'child_table'
 									? 'parent_child'
@@ -803,23 +877,54 @@
 							/>
 						</div>
 						<div class="grid grid-cols-2 gap-3">
+							{#if relationTargetFields.length > 0}
+								<label class="space-y-1">
+									<span class="block text-meta font-medium text-fg-muted"
+										>{$t('forms.displayField')}</span
+									>
+									<select
+										class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
+										value={selectedField.relationDisplayField}
+										onchange={(event) =>
+											updateSelected({ relationDisplayField: event.currentTarget.value })}
+									>
+										<option value="">{$t('forms.ux.selectDisplayField')}</option>
+										{#each relationTargetFields as targetField (targetField.key)}
+											<option value={targetField.key}>{fieldLabel(targetField)}</option>
+										{/each}
+										{#if selectedField.relationDisplayField && !relationTargetFields.some((item) => item.key === selectedField.relationDisplayField)}
+											<option value={selectedField.relationDisplayField}>
+												{selectedField.relationDisplayField}
+											</option>
+										{/if}
+									</select>
+								</label>
+							{:else}
+								<TextField
+									label={$t('forms.displayField')}
+									style="font-family: var(--font-mono)"
+									value={selectedField.relationDisplayField}
+									oninput={(event) =>
+										updateSelected({ relationDisplayField: event.currentTarget.value })}
+								/>
+							{/if}
 							<TextField
 								label={$t('forms.relationKey')}
 								style="font-family: var(--font-mono)"
 								value={selectedField.relationKey}
 								oninput={(event) => updateSelected({ relationKey: event.currentTarget.value })}
 							/>
-							<TextField
-								label={$t('forms.displayField')}
-								style="font-family: var(--font-mono)"
-								value={selectedField.relationDisplayField}
-								oninput={(event) =>
-									updateSelected({ relationDisplayField: event.currentTarget.value })}
-							/>
 						</div>
 					</div>
 				{/if}
-				<CommerceFieldSettings field={selectedField} {caps} update={updateSelected} />
+				<CommerceFieldSettings
+					field={selectedField}
+					{caps}
+					{forms}
+					fields={fieldDrafts}
+					selectOptions={parseOptionsText(selectedField.optionsText)}
+					update={updateSelected}
+				/>
 				{#if selectedField.type === 'attachment' || selectedField.type === 'image'}
 					<div class="space-y-3 rounded-card border border-line p-3">
 						<p class="text-meta font-semibold text-fg-muted">
@@ -875,71 +980,79 @@
 								{$t('forms.previewFiles')}
 							</label>
 						</div>
-						<div class="grid gap-2 md:grid-cols-3">
-							<Select
-								label={$t('forms.thumbnailFormat')}
-								options={[
-									{ value: 'png', label: 'PNG' },
-									{ value: 'jpeg', label: 'JPEG' },
-									{ value: 'webp', label: 'WebP' }
-								]}
-								value={selectedField.attachmentThumbnailFormat}
-								onchange={(next) =>
-									next !== null && updateSelected({ attachmentThumbnailFormat: next })}
-							/>
-							<Select
-								label={$t('forms.previewFormat')}
-								options={[
-									{ value: 'png', label: 'PNG' },
-									{ value: 'jpeg', label: 'JPEG' },
-									{ value: 'webp', label: 'WebP' }
-								]}
-								value={selectedField.attachmentPreviewFormat}
-								onchange={(next) =>
-									next !== null && updateSelected({ attachmentPreviewFormat: next })}
-							/>
-							<div class="md:col-span-3">
-								<Textarea
-									label={$t('forms.variantPolicies')}
-									rows={3}
-									style="font-family: var(--font-mono)"
-									value={selectedField.attachmentVariantsText}
-									placeholder={$t('forms.variantPolicyPlaceholder')}
-									data-attachment-variants={selectedField.key}
+						<details
+							class="rounded-control border border-line bg-nav p-2.5"
+							data-attachment-advanced-storage
+						>
+							<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+								{$t('forms.ux.advancedStorageSettings')}
+							</summary>
+							<div class="mt-2.5 grid grid-cols-1 gap-2">
+								<Select
+									label={$t('forms.thumbnailFormat')}
+									options={[
+										{ value: 'png', label: 'PNG' },
+										{ value: 'jpeg', label: 'JPEG' },
+										{ value: 'webp', label: 'WebP' }
+									]}
+									value={selectedField.attachmentThumbnailFormat}
+									onchange={(next) =>
+										next !== null && updateSelected({ attachmentThumbnailFormat: next })}
+								/>
+								<Select
+									label={$t('forms.previewFormat')}
+									options={[
+										{ value: 'png', label: 'PNG' },
+										{ value: 'jpeg', label: 'JPEG' },
+										{ value: 'webp', label: 'WebP' }
+									]}
+									value={selectedField.attachmentPreviewFormat}
+									onchange={(next) =>
+										next !== null && updateSelected({ attachmentPreviewFormat: next })}
+								/>
+								<div>
+									<Textarea
+										label={$t('forms.variantPolicies')}
+										rows={3}
+										style="font-family: var(--font-mono)"
+										value={selectedField.attachmentVariantsText}
+										placeholder={$t('forms.variantPolicyPlaceholder')}
+										data-attachment-variants={selectedField.key}
+										oninput={(event) =>
+											updateSelected({ attachmentVariantsText: event.currentTarget.value })}
+									/>
+								</div>
+								<Select
+									label={$t('forms.storagePolicy')}
+									options={[
+										{ value: 'local', label: $t('forms.storagePolicyLocal') },
+										{ value: 'private', label: $t('forms.storagePolicyPrivate') },
+										{ value: 'external', label: $t('forms.storagePolicyExternal') }
+									]}
+									value={selectedField.attachmentStoragePolicy}
+									onchange={(next) =>
+										next !== null && updateSelected({ attachmentStoragePolicy: next })}
+								/>
+								<TextField
+									label={$t('forms.retentionDays')}
+									type="number"
+									min="1"
+									value={selectedField.attachmentRetentionDays}
+									data-attachment-retention-days={selectedField.key}
 									oninput={(event) =>
-										updateSelected({ attachmentVariantsText: event.currentTarget.value })}
+										updateSelected({ attachmentRetentionDays: event.currentTarget.value })}
+								/>
+								<TextField
+									label={$t('forms.signedUrlTtlMinutes')}
+									type="number"
+									min="1"
+									value={selectedField.attachmentSignedUrlTtlMinutes}
+									data-attachment-signed-url-ttl={selectedField.key}
+									oninput={(event) =>
+										updateSelected({ attachmentSignedUrlTtlMinutes: event.currentTarget.value })}
 								/>
 							</div>
-							<Select
-								label={$t('forms.storagePolicy')}
-								options={[
-									{ value: 'local', label: $t('forms.storagePolicyLocal') },
-									{ value: 'private', label: $t('forms.storagePolicyPrivate') },
-									{ value: 'external', label: $t('forms.storagePolicyExternal') }
-								]}
-								value={selectedField.attachmentStoragePolicy}
-								onchange={(next) =>
-									next !== null && updateSelected({ attachmentStoragePolicy: next })}
-							/>
-							<TextField
-								label={$t('forms.retentionDays')}
-								type="number"
-								min="1"
-								value={selectedField.attachmentRetentionDays}
-								data-attachment-retention-days={selectedField.key}
-								oninput={(event) =>
-									updateSelected({ attachmentRetentionDays: event.currentTarget.value })}
-							/>
-							<TextField
-								label={$t('forms.signedUrlTtlMinutes')}
-								type="number"
-								min="1"
-								value={selectedField.attachmentSignedUrlTtlMinutes}
-								data-attachment-signed-url-ttl={selectedField.key}
-								oninput={(event) =>
-									updateSelected({ attachmentSignedUrlTtlMinutes: event.currentTarget.value })}
-							/>
-						</div>
+						</details>
 					</div>
 				{/if}
 				<details
@@ -968,38 +1081,12 @@
 							value={selectedField.helpText}
 							oninput={(event) => updateSelected({ helpText: event.currentTarget.value })}
 						/>
-						{#if selectedField.type !== 'secret'}
-							<div class="space-y-3" data-field-default={selectedField.key}>
-								<Select
-									label={$t('lowcode.forms.designer.defaultMode')}
-									options={defaultModeOptions}
-									value={selectedField.defaultMode}
-									onchange={(next) => next !== null && updateSelected({ defaultMode: next })}
-								/>
-								{#if selectedField.defaultMode === 'cel'}
-									<TextField
-										label={$t('lowcode.forms.designer.defaultCel')}
-										style="font-family: var(--font-mono)"
-										value={selectedField.defaultCel}
-										placeholder="now"
-										helper={defaultCelProblem
-											? undefined
-											: $t('lowcode.forms.designer.defaultCelHint')}
-										error={defaultCelProblem
-											? errorMessage(undefined, { code: defaultCelProblem }, $t, lang)
-											: undefined}
-										oninput={(event) => updateSelected({ defaultCel: event.currentTarget.value })}
-										data-field-default-cel
-										data-field-default-problem={defaultCelProblem ?? undefined}
-									/>
-								{:else}
-									<TextField
-										label={$t('forms.defaultValue')}
-										value={selectedField.defaultValue}
-										oninput={(event) => updateSelected({ defaultValue: event.currentTarget.value })}
-									/>
-								{/if}
-							</div>
+						{#if selectedField.type !== 'secret' && selectedField.defaultMode !== 'cel'}
+							<TextField
+								label={$t('forms.defaultValue')}
+								value={selectedField.defaultValue}
+								oninput={(event) => updateSelected({ defaultValue: event.currentTarget.value })}
+							/>
 						{/if}
 						<div class="grid grid-cols-2 gap-2">
 							<label class="flex items-center gap-2 text-support text-fg">
@@ -1050,28 +1137,71 @@
 								</label>
 							{/if}
 						</div>
-						<div class="grid gap-3 md:grid-cols-2">
-							<Textarea
-								label={$t('forms.conditionalHiddenWhen')}
-								rows={4}
-								style="font-family: var(--font-mono)"
-								value={selectedField.conditionalHiddenWhenText}
-								placeholder={$t('forms.conditionalRulePlaceholder')}
-								oninput={(event) =>
-									updateSelected({ conditionalHiddenWhenText: event.currentTarget.value })}
-								data-conditional-hidden-input={selectedField.key}
-							/>
-							<Textarea
-								label={$t('forms.conditionalReadOnlyWhen')}
-								rows={4}
-								style="font-family: var(--font-mono)"
-								value={selectedField.conditionalReadOnlyWhenText}
-								placeholder={$t('forms.conditionalRulePlaceholder')}
-								oninput={(event) =>
-									updateSelected({ conditionalReadOnlyWhenText: event.currentTarget.value })}
-								data-conditional-readonly-input={selectedField.key}
-							/>
-						</div>
+						<details
+							class="rounded-control border border-line bg-nav p-2.5"
+							open={selectedField.defaultMode === 'cel' ||
+								Boolean(
+									selectedField.conditionalHiddenWhenText.trim() ||
+									selectedField.conditionalReadOnlyWhenText.trim()
+								)}
+							data-field-inspector-developer-conditions
+						>
+							<summary class="cursor-pointer text-meta font-medium text-fg-muted">
+								{$t('forms.ux.advancedDeveloperRules')}
+							</summary>
+							<div class="mt-2.5 space-y-3">
+								{#if selectedField.type !== 'secret'}
+									<div class="space-y-2" data-field-default={selectedField.key}>
+										<Select
+											label={$t('lowcode.forms.designer.defaultMode')}
+											options={defaultModeOptions}
+											value={selectedField.defaultMode}
+											onchange={(next) => next !== null && updateSelected({ defaultMode: next })}
+										/>
+										{#if selectedField.defaultMode === 'cel'}
+											<TextField
+												label={$t('lowcode.forms.designer.defaultCel')}
+												style="font-family: var(--font-mono)"
+												value={selectedField.defaultCel}
+												placeholder={$t('forms.ux.defaultCelPlaceholder')}
+												helper={defaultCelProblem
+													? undefined
+													: $t('lowcode.forms.designer.defaultCelHint')}
+												error={defaultCelProblem
+													? errorMessage(undefined, { code: defaultCelProblem }, $t, lang)
+													: undefined}
+												oninput={(event) =>
+													updateSelected({ defaultCel: event.currentTarget.value })}
+												data-field-default-cel
+												data-field-default-problem={defaultCelProblem ?? undefined}
+											/>
+										{/if}
+									</div>
+								{/if}
+								<div class="grid grid-cols-1 gap-3">
+									<Textarea
+										label={$t('forms.conditionalHiddenWhen')}
+										rows={4}
+										style="font-family: var(--font-mono)"
+										value={selectedField.conditionalHiddenWhenText}
+										placeholder={$t('forms.conditionalRulePlaceholder')}
+										oninput={(event) =>
+											updateSelected({ conditionalHiddenWhenText: event.currentTarget.value })}
+										data-conditional-hidden-input={selectedField.key}
+									/>
+									<Textarea
+										label={$t('forms.conditionalReadOnlyWhen')}
+										rows={4}
+										style="font-family: var(--font-mono)"
+										value={selectedField.conditionalReadOnlyWhenText}
+										placeholder={$t('forms.conditionalRulePlaceholder')}
+										oninput={(event) =>
+											updateSelected({ conditionalReadOnlyWhenText: event.currentTarget.value })}
+										data-conditional-readonly-input={selectedField.key}
+									/>
+								</div>
+							</div>
+						</details>
 					</div>
 				</details>
 				<details
@@ -1159,7 +1289,7 @@
 							<ul class="mt-2 space-y-1 text-meta">
 								{#each selectedFieldDependencies.slice(0, 4) as dependency, idx (idx)}
 									<li class="break-words">
-										<span class="font-medium">{dependency.source_type}</span>
+										<span class="font-medium">{dependencySourceLabel(dependency.source_type)}</span>
 										{#if dependency.source_key}
 											<span class="font-mono">/{dependency.source_key}</span>
 										{/if}

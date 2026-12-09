@@ -2,6 +2,7 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { t } from 'svelte-i18n';
 	import { authStore } from '#lib/stores/auth.js';
 	import { get } from 'svelte/store';
@@ -34,6 +35,7 @@
 		/** Public page: images load through the share token and nothing is editable. */
 		publicToken?: string | null;
 		onTitle?: (value: string) => void;
+		onTitleEditing?: (editing: boolean) => void;
 		onAppearance?: (appearance: FlowAppearance) => void;
 	}
 
@@ -45,12 +47,15 @@
 		appearance = null,
 		publicToken = null,
 		onTitle,
+		onTitleEditing,
 		onAppearance
 	}: Props = $props();
 
 	let titleInput = $state<HTMLTextAreaElement | null>(null);
 	/** Pointer focus on the title: Chromium still matches `:focus-visible`, so the ring stays off. */
 	let titlePointer = $state(false);
+	let titleFocused = $state(false);
+	let titleComposing = $state(false);
 	function resizeTitle(): void {
 		if (!titleInput) return;
 		titleInput.style.height = 'auto';
@@ -63,19 +68,34 @@
 
 	let crumbs = $state<Crumb[]>([]);
 	let menu = $state<'icon' | 'cover' | null>(null);
+	let appearanceMenuRoot = $state<HTMLDivElement | null>(null);
 	let failureKey = $state<string | null>(null);
 	let coverUrl = $state<string | null>(null);
+	let repositioning = $state(false);
 	let dragging = $state(false);
 	let draftPosition = $state<number | null>(null);
 
+	const routeWorkspaceId = $derived((page.params as { workspaceId?: string }).workspaceId ?? null);
 	const cover = $derived(appearance?.cover ?? null);
 	const position = $derived(draftPosition ?? cover?.position ?? 0.5);
 	const gallery = $derived(cover?.kind === 'gallery' ? galleryBackground(cover.gallery_id) : null);
+
+	function crumbHref(id: string): string {
+		return routeWorkspaceId
+			? resolve('/(app)/workspace/[workspaceId]/flow/[objectId]', {
+					workspaceId: routeWorkspaceId,
+					objectId: id
+				})
+			: resolve('/(app)/flow/[objectId]', { objectId: id });
+	}
 
 	$effect(() => {
 		const id = objectId;
 		let active = true;
 		crumbs = [];
+		repositioning = false;
+		dragging = false;
+		draftPosition = null;
 		void loadCrumbs(id).then((next) => {
 			if (active) crumbs = next;
 		});
@@ -187,67 +207,54 @@
 		}
 	}
 
-	function onCoverPointer(event: PointerEvent, commit: boolean): void {
+	function onCoverPointer(event: PointerEvent): void {
 		const target = event.currentTarget;
 		if (!(target instanceof HTMLElement)) return;
 		const rect = target.getBoundingClientRect();
 		const next = Math.min(1, Math.max(0, (event.clientY - rect.top) / Math.max(rect.height, 1)));
 		draftPosition = next;
-		dragging = !commit;
-		if (commit && cover) {
-			draftPosition = null;
-			void save(withAppearance({ cover: { ...cover, position: next } }));
+	}
+
+	async function finishReposition(): Promise<void> {
+		const nextPos = draftPosition ?? cover?.position ?? 0.5;
+		repositioning = false;
+		dragging = false;
+		draftPosition = null;
+		if (cover && nextPos !== cover.position) {
+			await save(withAppearance({ cover: { ...cover, position: nextPos } }));
+		}
+	}
+
+	function cancelReposition(): void {
+		repositioning = false;
+		dragging = false;
+		draftPosition = null;
+	}
+	function handleWindowKeydown(event: KeyboardEvent): void {
+		noteTabKey(event);
+		if (event.key === 'Escape' && menu !== null) {
+			event.preventDefault();
+			menu = null;
+		}
+	}
+
+	function handleWindowPointerDown(event: PointerEvent): void {
+		if (menu === null || !appearanceMenuRoot) return;
+		if (event.target instanceof Node && !appearanceMenuRoot.contains(event.target)) {
+			menu = null;
 		}
 	}
 </script>
 
-<svelte:window onresize={resizeTitle} onkeydown={noteTabKey} />
+<svelte:window
+	onresize={resizeTitle}
+	onkeydown={handleWindowKeydown}
+	onpointerdown={handleWindowPointerDown}
+/>
 
 <header class="flow-page-header bg-canvas" data-testid="flow-page-header" data-scope-id={scopeId}>
 	{#if cover}
-		<div
-			class="relative h-48 w-full overflow-hidden"
-			data-testid="flow-page-cover"
-			role="slider"
-			tabindex={readOnly ? -1 : 0}
-			aria-label={$t('flow.personal.coverPosition')}
-			aria-valuemin={0}
-			aria-valuemax={100}
-			aria-valuenow={Math.round(position * 100)}
-			aria-readonly={readOnly}
-			onkeydown={(event) => {
-				if (readOnly || !cover) return;
-				const delta =
-					event.key === 'ArrowUp' || event.key === 'ArrowRight'
-						? 0.05
-						: event.key === 'ArrowDown' || event.key === 'ArrowLeft'
-							? -0.05
-							: null;
-				if (delta === null && event.key !== 'Home' && event.key !== 'End') return;
-				event.preventDefault();
-				const next =
-					event.key === 'Home'
-						? 0
-						: event.key === 'End'
-							? 1
-							: Math.min(1, Math.max(0, position + (delta ?? 0)));
-				void save(withAppearance({ cover: { ...cover, position: next } }));
-			}}
-			onpointerdown={(event) => {
-				if (readOnly) return;
-				dragging = true;
-				event.currentTarget.setPointerCapture(event.pointerId);
-				onCoverPointer(event, false);
-			}}
-			onpointermove={(event) => {
-				if (!dragging || readOnly) return;
-				onCoverPointer(event, false);
-			}}
-			onpointerup={(event) => {
-				if (!dragging || readOnly) return;
-				onCoverPointer(event, true);
-			}}
-		>
+		<div class="group relative h-48 w-full overflow-hidden" data-testid="flow-page-cover">
 			{#if gallery}
 				<div
 					class="h-[200%] w-full"
@@ -264,9 +271,95 @@
 				/>
 			{/if}
 			{#if !readOnly}
-				<p class="absolute right-4 bottom-3 rounded bg-black/40 px-2 py-1 text-meta text-white">
-					{$t('flow.header.reposition')}
-				</p>
+				{#if repositioning}
+					<div
+						class="absolute inset-0 cursor-ns-resize select-none"
+						role="slider"
+						tabindex={0}
+						aria-label={$t('flow.personal.coverPosition')}
+						aria-valuemin={0}
+						aria-valuemax={100}
+						aria-valuenow={Math.round(position * 100)}
+						onkeydown={(event) => {
+							if (readOnly || !cover) return;
+							if (event.key === 'Escape') {
+								event.preventDefault();
+								cancelReposition();
+								return;
+							}
+							const delta =
+								event.key === 'ArrowUp' || event.key === 'ArrowRight'
+									? 0.05
+									: event.key === 'ArrowDown' || event.key === 'ArrowLeft'
+										? -0.05
+										: null;
+							if (delta === null && event.key !== 'Home' && event.key !== 'End') return;
+							event.preventDefault();
+							const next =
+								event.key === 'Home'
+									? 0
+									: event.key === 'End'
+										? 1
+										: Math.min(1, Math.max(0, position + (delta ?? 0)));
+							draftPosition = next;
+						}}
+						onpointerdown={(event) => {
+							if (readOnly) return;
+							dragging = true;
+							event.currentTarget.setPointerCapture(event.pointerId);
+							onCoverPointer(event);
+						}}
+						onpointermove={(event) => {
+							if (!dragging || readOnly) return;
+							onCoverPointer(event);
+						}}
+						onpointerup={(event) => {
+							if (!dragging || readOnly) return;
+							onCoverPointer(event);
+							dragging = false;
+						}}
+						onpointercancel={() => {
+							dragging = false;
+						}}
+					>
+						<div
+							class="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center"
+						>
+							<span class="rounded-control bg-black/55 px-3 py-1 text-meta text-white">
+								{$t('uxWork.flow.repositionHint')}
+							</span>
+						</div>
+					</div>
+					<div class="absolute right-4 bottom-3 z-10 flex items-center gap-2">
+						<button
+							type="button"
+							class="rounded-control bg-black/65 px-3 py-1 text-meta font-medium text-white hover:bg-black/80"
+							onclick={finishReposition}
+							data-testid="flow-cover-reposition-done"
+						>
+							{$t('uxWork.flow.doneReposition')}
+						</button>
+						<button
+							type="button"
+							class="rounded-control bg-black/45 px-2.5 py-1 text-meta text-white hover:bg-black/65"
+							onclick={cancelReposition}
+						>
+							{$t('common.cancel')}
+						</button>
+					</div>
+				{:else}
+					<button
+						type="button"
+						class="absolute right-4 bottom-3 rounded-control bg-black/50 px-2.5 py-1 text-meta text-white opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-black/70 focus:opacity-100 pointer-coarse:opacity-100"
+						data-testid="flow-cover-reposition-start"
+						onclick={() => {
+							draftPosition = cover?.position ?? 0.5;
+							repositioning = true;
+						}}
+					>
+						{$t('uxWork.flow.repositionCover')}
+					</button>
+				{/if}
 			{/if}
 		</div>
 	{/if}
@@ -279,10 +372,8 @@
 			>
 				{#each crumbs as crumb, index (crumb.id)}
 					{#if index > 0}<span aria-hidden="true">/</span>{/if}
-					<a
-						class="inline-flex items-center gap-1 hover:underline"
-						href={resolve('/(app)/flow/[objectId]', { objectId: crumb.id })}
-					>
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- crumbHref calls resolve(...) -->
+					<a class="inline-flex items-center gap-1 hover:underline" href={crumbHref(crumb.id)}>
 						<FlowObjectIcon appearance={crumb.appearance} objectId={crumb.id} />
 						<span>{crumb.title || $t('flow.nav.untitled')}</span>
 					</a>
@@ -318,8 +409,24 @@
 					notePointerModality();
 					titlePointer = true;
 				}}
-				onfocus={() => (titlePointer = !focusFromKeyboard())}
-				onfocusout={() => (titlePointer = false)}
+				onfocus={() => {
+					titlePointer = !focusFromKeyboard();
+					titleFocused = true;
+					onTitleEditing?.(true);
+				}}
+				onfocusout={() => {
+					titlePointer = false;
+					titleFocused = false;
+					if (!titleComposing) onTitleEditing?.(false);
+				}}
+				oncompositionstart={() => {
+					titleComposing = true;
+					onTitleEditing?.(true);
+				}}
+				oncompositionend={() => {
+					titleComposing = false;
+					if (!titleFocused) onTitleEditing?.(false);
+				}}
 				data-pointer-focus={titlePointer ? 'true' : undefined}
 				readonly={readOnly}
 				placeholder={$t('flow.titlePlaceholder')}
@@ -329,12 +436,13 @@
 		</div>
 
 		{#if !readOnly}
-			<div class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
+			<div bind:this={appearanceMenuRoot} class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
 				<div class="relative">
 					<button
 						type="button"
 						class="appearance-action text-label text-fg-muted hover:text-fg"
 						data-testid="flow-add-icon"
+						aria-expanded={menu === 'icon'}
 						onclick={() => (menu = menu === 'icon' ? null : 'icon')}
 					>
 						{appearance?.icon ? $t('flow.header.changeIcon') : $t('flow.header.addIcon')}
@@ -354,24 +462,30 @@
 									</button>
 								{/each}
 							</div>
-							<label class="mt-2 block text-meta text-fg-muted">
-								{$t('flow.header.uploadIcon')}
-								<input
-									class="mt-1 block w-full text-label"
-									type="file"
-									accept="image/png,image/jpeg,image/webp,image/gif"
-									onchange={(event) => onUpload(event, 'icon')}
-								/>
-							</label>
-							{#if appearance?.icon}
-								<button
-									type="button"
-									class="mt-2 text-meta text-fg-muted"
-									onclick={() => save(withAppearance({ icon: null }))}
+							<div
+								class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5"
+							>
+								<label
+									class="inline-flex cursor-pointer items-center justify-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 								>
-									{$t('flow.header.removeIcon')}
-								</button>
-							{/if}
+									{$t('flow.header.uploadIcon')}
+									<input
+										class="sr-only"
+										type="file"
+										accept="image/png,image/jpeg,image/webp,image/gif"
+										onchange={(event) => onUpload(event, 'icon')}
+									/>
+								</label>
+								{#if appearance?.icon}
+									<button
+										type="button"
+										class="rounded-control px-2 py-1 text-meta text-fg-muted hover:bg-surface hover:text-fg"
+										onclick={() => save(withAppearance({ icon: null }))}
+									>
+										{$t('flow.header.removeIcon')}
+									</button>
+								{/if}
+							</div>
 						</div>
 					{/if}
 				</div>
@@ -380,6 +494,7 @@
 						type="button"
 						class="appearance-action text-label text-fg-muted hover:text-fg"
 						data-testid="flow-add-cover"
+						aria-expanded={menu === 'cover'}
 						onclick={() => (menu = menu === 'cover' ? null : 'cover')}
 					>
 						{cover ? $t('flow.header.changeCover') : $t('flow.header.addCover')}
@@ -405,24 +520,30 @@
 									></button>
 								{/each}
 							</div>
-							<label class="mt-2 block text-meta text-fg-muted">
-								{$t('flow.header.uploadCover')}
-								<input
-									class="mt-1 block w-full text-label"
-									type="file"
-									accept="image/png,image/jpeg,image/webp,image/gif"
-									onchange={(event) => onUpload(event, 'cover')}
-								/>
-							</label>
-							{#if cover}
-								<button
-									type="button"
-									class="mt-2 text-meta text-fg-muted"
-									onclick={() => save(withAppearance({ cover: null }))}
+							<div
+								class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5"
+							>
+								<label
+									class="inline-flex cursor-pointer items-center justify-center rounded-control border border-input bg-raised px-2.5 py-1.5 text-meta font-medium text-fg hover:bg-surface"
 								>
-									{$t('flow.header.removeCover')}
-								</button>
-							{/if}
+									{$t('flow.header.uploadCover')}
+									<input
+										class="sr-only"
+										type="file"
+										accept="image/png,image/jpeg,image/webp,image/gif"
+										onchange={(event) => onUpload(event, 'cover')}
+									/>
+								</label>
+								{#if cover}
+									<button
+										type="button"
+										class="rounded-control px-2 py-1 text-meta text-fg-muted hover:bg-surface hover:text-fg"
+										onclick={() => save(withAppearance({ cover: null }))}
+									>
+										{$t('flow.header.removeCover')}
+									</button>
+								{/if}
+							</div>
 						</div>
 					{/if}
 				</div>

@@ -1,7 +1,8 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { t } from 'svelte-i18n';
+	import { locale, t } from 'svelte-i18n';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import GripVertical from '@lucide/svelte/icons/grip-vertical';
@@ -9,6 +10,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { describeResult } from '#lib/i18n/describe.js';
+	import ProjectSettingsShell from '#lib/project/settings/ProjectSettingsShell.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import { confirmAction } from '#lib/ui/dialog/confirm.js';
 	import IconButton from '#lib/ui/icon-button/IconButton.svelte';
@@ -68,6 +70,32 @@
 	let dialog = $state<{ entry: NavEntryDoc | null; section: string } | null>(null);
 
 	const dirty = $derived(draft !== null && saved !== null && !sameDoc(draft, saved));
+	const activeLocale = $derived<'en' | 'zh'>($locale === 'en' ? 'en' : 'zh');
+	const otherLocale = $derived<'en' | 'zh'>(activeLocale === 'zh' ? 'en' : 'zh');
+
+	beforeNavigate((navigation) => {
+		if (!dirty || saving) return;
+		navigation.cancel();
+		const target = navigation.to?.url ?? null;
+		if (navigation.type === 'leave' || target === null) return;
+		void confirmAction({
+			title: $t('uxP4.navEditor.unsavedTitle'),
+			body: $t('uxP4.navEditor.unsavedBody'),
+			confirmLabel: $t('uxP4.navEditor.unsavedConfirm')
+		}).then((leave) => {
+			if (!leave) return;
+			draft = saved;
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- continuing to the URL the person was navigating to
+			void goto(target);
+		});
+	});
+
+	$effect(() => {
+		if (!dirty) return;
+		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+		window.addEventListener('beforeunload', warn);
+		return () => window.removeEventListener('beforeunload', warn);
+	});
 
 	function adopt(config: { doc: NavDoc; version: number; is_default: boolean; broken: string[] }) {
 		draft = config.doc;
@@ -111,7 +139,10 @@
 
 	// --- text of an entry ---
 	function title(entry: NavEntryDoc): string {
-		const own = entry.label?.en ?? entry.label?.zh;
+		const own =
+			activeLocale === 'zh'
+				? (entry.label?.zh ?? entry.label?.en)
+				: (entry.label?.en ?? entry.label?.zh);
 		if (own) return own;
 		if (entry.target.kind === 'builtin') {
 			const info = builtinInfo(entry.target.page);
@@ -190,7 +221,7 @@
 	// --- sections ---
 	function newSection() {
 		if (!draft) return;
-		change(addSection(draft, { en: $t('nav.editor.newSection') }));
+		change(addSection(draft, { [activeLocale]: $t('nav.editor.newSection') }));
 	}
 
 	function renameSection(id: string, locale: 'en' | 'zh', text: string) {
@@ -275,14 +306,7 @@
 	}
 </script>
 
-<div class="editor" data-testid="nav-editor" data-nav-scope={scope}>
-	<header class="head">
-		<h1>
-			{scope === 'workspace' ? $t('nav.editor.workspaceTitle') : $t('nav.editor.projectTitle')}
-		</h1>
-		<p class="lead">{$t('nav.editor.lead')}</p>
-	</header>
-
+{#snippet editorBody()}
 	{#if load.status === 'loading'}
 		<StateBlock kind="loading" thing={$t('nav.editor.thing')} />
 	{:else if load.status === 'forbidden'}
@@ -304,43 +328,60 @@
 			<SecurityWarning tone="danger" title={$t('nav.editor.saveFailed')}>{problem}</SecurityWarning>
 		{/if}
 
-		<div class="bar">
-			<Button
-				variant="primary"
-				loading={saving}
-				loadingLabel={$t('nav.editor.saving')}
-				disabled={!dirty}
-				disabledReason={$t('nav.editor.nothingToSave')}
-				onclick={() => void save()}>{$t('nav.editor.save')}</Button
-			>
-			<Button variant="text" disabled={!dirty} onclick={() => (draft = saved)}>
-				{$t('nav.editor.discard')}
-			</Button>
-			<Button variant="danger-quiet" disabled={isDefault} onclick={() => void reset()}>
-				{$t('nav.editor.reset')}
-			</Button>
-			{#if dirty}<span class="unsaved" data-nav-unsaved>{$t('nav.editor.unsaved')}</span>{/if}
-		</div>
+		{#if scope !== 'project'}
+			<div class="bar">
+				<Button
+					variant="primary"
+					loading={saving}
+					loadingLabel={$t('nav.editor.saving')}
+					disabled={!dirty}
+					onclick={() => void save()}>{$t('nav.editor.save')}</Button
+				>
+				<Button variant="text" disabled={!dirty} onclick={() => (draft = saved)}>
+					{$t('nav.editor.discard')}
+				</Button>
+				<Button variant="danger-quiet" disabled={isDefault} onclick={() => void reset()}>
+					{$t('nav.editor.reset')}
+				</Button>
+				{#if dirty}<span class="unsaved" data-nav-unsaved>{$t('nav.editor.unsaved')}</span>{/if}
+			</div>
+		{:else if dirty}
+			<div class="unsaved-banner" data-nav-unsaved>
+				<span class="unsaved">{$t('nav.editor.unsaved')}</span>
+				<Button variant="text" size="sm" onclick={() => (draft = saved)}>
+					{$t('nav.editor.discard')}
+				</Button>
+			</div>
+		{/if}
 
 		{#each draft.sections as section, s (section.id)}
 			<section
 				class="section"
 				data-nav-section={section.id}
-				aria-label={section.label?.en ?? section.id}
+				aria-label={section.label?.[activeLocale] ?? section.label?.[otherLocale] ?? section.id}
 			>
 				<div class="section-head">
-					<TextField
-						label={$t('nav.editor.sectionEn')}
-						value={section.label?.en ?? ''}
-						maxlength={64}
-						oninput={(e) => renameSection(section.id, 'en', e.currentTarget.value)}
-					/>
-					<TextField
-						label={$t('nav.editor.sectionZh')}
-						value={section.label?.zh ?? ''}
-						maxlength={64}
-						oninput={(e) => renameSection(section.id, 'zh', e.currentTarget.value)}
-					/>
+					<div class="section-name-fields">
+						<TextField
+							label={$t('uxP4.navEditor.sectionName')}
+							value={section.label?.[activeLocale] ?? ''}
+							maxlength={64}
+							oninput={(e) => renameSection(section.id, activeLocale, e.currentTarget.value)}
+						/>
+						<details class="section-other-locale" open={Boolean(section.label?.[otherLocale])}>
+							<summary class="section-other-summary">{$t('uxP4.navEditor.addOtherLocale')}</summary>
+							<div class="section-other-input">
+								<TextField
+									label={otherLocale === 'en'
+										? $t('uxP4.navEditor.otherLocaleEn')
+										: $t('uxP4.navEditor.otherLocaleZh')}
+									value={section.label?.[otherLocale] ?? ''}
+									maxlength={64}
+									oninput={(e) => renameSection(section.id, otherLocale, e.currentTarget.value)}
+								/>
+							</div>
+						</details>
+					</div>
 					<Switch
 						checked={section.collapsed}
 						label={$t('nav.editor.collapsed')}
@@ -363,7 +404,12 @@
 						/>
 						<IconButton
 							icon={Trash2}
-							label={$t('nav.editor.sectionRemove')}
+							label={section.entries.length > 0
+								? `${$t('nav.editor.sectionRemove')} — ${$t('uxP4.navEditor.removeSectionNotEmpty')}`
+								: $t('nav.editor.sectionRemove')}
+							title={section.entries.length > 0
+								? $t('uxP4.navEditor.removeSectionNotEmpty')
+								: $t('nav.editor.sectionRemove')}
 							disabled={section.entries.length > 0}
 							onclick={() => draft && change(removeSection(draft, section.id))}
 						/>
@@ -479,21 +525,57 @@
 				{workspaceId}
 				doc={draft}
 				entry={dialog.entry}
+				initialName={dialog.entry ? (names[dialog.entry.id] ?? null) : null}
 				onsave={applyEntry}
 				onclose={() => (dialog = null)}
 			/>
 		{/if}
 	{/if}
 	<div class="sr-only" role="status" aria-live="polite" data-nav-live>{announcement}</div>
-</div>
+{/snippet}
+
+{#if scope === 'project'}
+	<div data-nav-scope={scope}>
+		<ProjectSettingsShell
+			title={$t('nav.editor.projectTitle')}
+			description={$t('nav.editor.lead')}
+			testId="nav-editor"
+		>
+			{#snippet actions()}
+				{#if load.status === 'ready' && draft}
+					<Button variant="danger-quiet" disabled={isDefault} onclick={() => void reset()}>
+						{$t('nav.editor.reset')}
+					</Button>
+					<Button
+						variant="primary"
+						loading={saving}
+						loadingLabel={$t('nav.editor.saving')}
+						disabled={!dirty}
+						onclick={() => void save()}
+					>
+						{$t('nav.editor.save')}
+					</Button>
+				{/if}
+			{/snippet}
+			{@render editorBody()}
+		</ProjectSettingsShell>
+	</div>
+{:else}
+	<div class="editor" data-testid="nav-editor" data-nav-scope={scope}>
+		<header class="head">
+			<h1>{$t('nav.editor.workspaceTitle')}</h1>
+			<p class="lead">{$t('nav.editor.lead')}</p>
+		</header>
+		{@render editorBody()}
+	</div>
+{/if}
 
 <style>
 	.editor {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-8);
-		padding: var(--rf-space-9);
-		max-width: 56rem;
+		gap: var(--rf-space-6);
+		max-width: 920px;
 		font-family: var(--rf-font-sans-stack);
 		color: var(--rf-text);
 	}
@@ -514,23 +596,54 @@
 		align-items: center;
 		gap: var(--rf-space-4);
 	}
+	.unsaved-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--rf-space-3);
+		padding: var(--rf-space-3) var(--rf-space-4);
+		border-radius: var(--rf-radius-sm);
+		background: var(--rf-warning-bg);
+	}
 	.unsaved {
-		color: var(--rf-secondary);
+		color: var(--rf-warning);
 		font-size: var(--rf-size-meta);
+		font-weight: var(--rf-weight-medium);
 	}
 	.section {
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-4);
+		gap: var(--rf-space-5);
 		padding: var(--rf-space-6);
-		border: var(--rf-border-width) solid var(--rf-border);
-		border-radius: var(--rf-radius-md);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-card);
+		background: var(--rf-surface-white);
 	}
 	.section-head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: end;
-		gap: var(--rf-space-6);
+		gap: var(--rf-space-5);
+		padding-bottom: var(--rf-space-5);
+		border-bottom: var(--rf-border-width) solid var(--rf-line);
+	}
+	.section-name-fields {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-2);
+		flex: 1;
+		min-width: 220px;
+	}
+	.section-other-locale {
+		font-size: var(--rf-size-meta);
+	}
+	.section-other-summary {
+		cursor: pointer;
+		color: var(--rf-secondary);
+		font-size: var(--rf-size-meta);
+	}
+	.section-other-input {
+		margin-top: var(--rf-space-2);
 	}
 	.entries {
 		list-style: none;
@@ -538,7 +651,7 @@
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--rf-space-2);
+		gap: var(--rf-space-3);
 		min-height: var(--rf-space-9);
 	}
 	.entries.drop-empty {
@@ -548,10 +661,10 @@
 		display: flex;
 		align-items: center;
 		gap: var(--rf-space-4);
-		padding: var(--rf-space-3) var(--rf-space-4);
-		border: var(--rf-border-width) solid var(--rf-border);
+		padding: var(--rf-space-4) var(--rf-space-5);
+		border: var(--rf-border-width) solid var(--rf-line);
 		border-radius: var(--rf-radius-sm);
-		background: var(--rf-surface);
+		background: var(--rf-bg);
 	}
 	.entry.dragging {
 		opacity: 0.5;

@@ -199,6 +199,7 @@
 			<div class="min-w-56 flex-1">
 				<TextField
 					label={$t('market.searchLabel')}
+					placeholder={$t('market.searchPlaceholder')}
 					bind:value={query}
 					spellcheck={false}
 					maxlength={100}
@@ -359,6 +360,7 @@
 												class="trusted"
 											/>
 										{/if}
+										<span aria-hidden="true">·</span>
 										<span class="id">{item.id}</span>
 									</span>
 								</span>

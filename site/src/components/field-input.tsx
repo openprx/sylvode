@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-import { scalar } from "../lib/fields/commerce";
+import { object, scalar } from "../lib/fields/commerce";
 import { fieldDescription } from "../lib/fields/messages";
 import { inputKind } from "../lib/fields/types";
 import { useSite } from "../lib/site/store";
@@ -93,6 +93,101 @@ export function FieldInput(props: FieldInputProps): JSX.Element {
       <div data-field={props.field.key} data-field-type={props.field.type}>
         <Show when={kind() === "relation"}>
           <RelationInput {...props} />
+        </Show>
+        <Show when={kind() === "address"}>
+          {(() => {
+            const addr = () => object(props.value);
+            const patch = (key: string, val: string) => {
+              const next: Record<string, string> = {
+                recipient: asString(addr().recipient),
+                phone: asString(addr().phone),
+                line1: asString(addr().line1),
+                line2: asString(addr().line2),
+                city: asString(addr().city),
+                region: asString(addr().region),
+                postcode: asString(addr().postcode),
+                country: asString(addr().country) || "CN",
+                [key]: val,
+              };
+              const cleaned: Record<string, string> = {};
+              for (const [k, v] of Object.entries(next)) {
+                if (v.trim()) cleaned[k] = v.trim();
+              }
+              props.onChange(Object.keys(cleaned).length ? cleaned : undefined);
+            };
+            return (
+              <fieldset class="m-0 flex flex-col gap-3 rounded-xl border border-line bg-nav/30 p-4">
+                <legend class="px-1 text-small font-medium text-text">
+                  {props.field.label}
+                  <Show when={required()}>
+                    <span class="ms-0.5 text-danger">*</span>
+                  </Show>
+                </legend>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    label={site.t("addr.recipient")}
+                    required={required()}
+                    disabled={props.disabled}
+                    value={asString(addr().recipient)}
+                    autocomplete="name"
+                    onChange={(v) => patch("recipient", v)}
+                  />
+                  <Input
+                    label={site.t("addr.phone")}
+                    type="tel"
+                    disabled={props.disabled}
+                    value={asString(addr().phone)}
+                    autocomplete="tel"
+                    onChange={(v) => patch("phone", v)}
+                  />
+                  <div class="sm:col-span-2">
+                    <Input
+                      label={site.t("addr.line1")}
+                      required={required()}
+                      disabled={props.disabled}
+                      value={asString(addr().line1)}
+                      autocomplete="street-address"
+                      onChange={(v) => patch("line1", v)}
+                    />
+                  </div>
+                  <Input
+                    label={site.t("addr.city")}
+                    required={required()}
+                    disabled={props.disabled}
+                    value={asString(addr().city)}
+                    autocomplete="address-level2"
+                    onChange={(v) => patch("city", v)}
+                  />
+                  <Input
+                    label={site.t("addr.region")}
+                    disabled={props.disabled}
+                    value={asString(addr().region)}
+                    autocomplete="address-level1"
+                    onChange={(v) => patch("region", v)}
+                  />
+                  <Input
+                    label={site.t("addr.postcode")}
+                    disabled={props.disabled}
+                    value={asString(addr().postcode)}
+                    autocomplete="postal-code"
+                    onChange={(v) => patch("postcode", v)}
+                  />
+                  <Input
+                    label={site.t("addr.country")}
+                    disabled={props.disabled}
+                    value={asString(addr().country) || "CN"}
+                    autocomplete="country"
+                    onChange={(v) => patch("country", v)}
+                  />
+                </div>
+                <Show when={props.error}>
+                  <p class="m-0 text-small text-danger" role="alert">
+                    {props.error}
+                  </p>
+                </Show>
+              </fieldset>
+            );
+          })()}
         </Show>
         <Show
           when={

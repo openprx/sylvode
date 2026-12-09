@@ -80,7 +80,7 @@ test('the workspace page words an assignment through the people of the answer', 
 		new URL('../../src/routes/(app)/workspace/+page.svelte', import.meta.url),
 		'utf8'
 	);
-	assert.match(page, /personLabelById\(activityPeople, to, get\(t\)\)/);
+	assert.match(page, /personLabelById\(activityPeople, to, \$t\)/);
 	assert.ok(!page.includes('getMemberDisplay'));
 });
 

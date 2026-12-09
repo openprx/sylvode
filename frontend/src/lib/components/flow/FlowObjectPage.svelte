@@ -167,7 +167,10 @@
 		pending === 0 &&
 			bodyPending === 0 &&
 			!recoveringEdits &&
-			(syncState === 'local' || syncState === 'saved' || syncState === 'read_only')
+			(syncState === 'synced' ||
+				syncState === 'local' ||
+				syncState === 'saved' ||
+				syncState === 'read_only')
 	);
 	let objectMetadata = $state<FlowObjectView | null>(null);
 	let drafts = $state<ReadonlyArray<RecoveryDraftEntry>>([]);
@@ -175,6 +178,7 @@
 	let permittedActions = $state<readonly string[] | null>(null);
 	let docGeneration = $state(0);
 	let title = $state('');
+	let titleEditing = false;
 	let appearance = $state<FlowAppearance | null>(null);
 	let commentBlockId = $state<string | null>(null);
 	let commentNonce = $state(0);
@@ -199,6 +203,7 @@
 
 	let disposed = false;
 	let openedObjectId: string | null = null;
+	let activeOpenController: AbortController | null = null;
 	let unsubscribeState: (() => void) | null = null;
 	let unsubscribeFlowError: (() => void) | null = null;
 	let unsubscribeOthers: Array<() => void> = [];
@@ -218,12 +223,16 @@
 		const objectId = requireRouteParam(page.params.objectId, 'objectId');
 		if (openedObjectId === objectId) return;
 
-		teardownSubscriptions();
-		if (openedObjectId) {
-			await repository.close(openedObjectId);
-			entry = null;
-		}
+		const previousId = openedObjectId;
 		openedObjectId = objectId;
+		activeOpenController?.abort();
+		const controller = new AbortController();
+		activeOpenController = controller;
+
+		teardownSubscriptions();
+		unregisterTask();
+		unregisterTask = () => {};
+		entry = null;
 		loadError = null;
 		runtimeError = null;
 		unsupportedObject = null;
@@ -231,26 +240,45 @@
 		legacyEditorObject = null;
 		legacyEditorError = null;
 
-		const controller = new AbortController();
+		if (previousId) {
+			await repository.close(previousId);
+			if (disposed || openedObjectId !== objectId) return;
+		}
+
 		// Dispatch on `object_type` first. The read is handed to `open` so a Page is not read twice.
 		let read: Awaited<ReturnType<FlowObjectRepository['get']>>;
 		try {
 			read = await repository.get(objectId);
 		} catch {
-			if (openedObjectId === objectId) loadError = { code: 'network_error', recoverable: true };
+			if (!disposed && openedObjectId === objectId)
+				loadError = { code: 'network_error', recoverable: true };
 			return;
 		}
-		if (openedObjectId !== objectId) return;
-		const object = read.code === 0 && read.data ? read.data : null;
-		if (object) scopeId = object.scope_id;
+		if (disposed || openedObjectId !== objectId) return;
+		if (read.code !== 0 || !read.data) {
+			loadError = flowErrorFromEnvelope(read) ?? {
+				code:
+					read.code === 404
+						? 'not_found'
+						: read.code === 401
+							? 'unauthenticated'
+							: read.code >= 500
+								? 'network_error'
+								: 'forbidden',
+				recoverable: read.code === 401 || read.code >= 500
+			};
+			return;
+		}
+		const object = read.data;
+		scopeId = object.scope_id;
 		if (
-			object?.object_type === 'page' &&
+			object.object_type === 'page' &&
 			(object.editor_state === 'migration_required' || object.editor_state === 'unsupported')
 		) {
 			legacyEditorObject = object;
 			return;
 		}
-		if (object && (object.object_type === 'collection' || object.object_type === 'record')) {
+		if (object.object_type === 'collection' || object.object_type === 'record') {
 			const kind = registryObjectType(object.object_type);
 
 			const registered =
@@ -275,7 +303,7 @@
 				scopeId,
 				objectId,
 				signal: controller.signal,
-				object: object ?? undefined
+				object
 			});
 			if (disposed || openedObjectId !== objectId) {
 				await repository.close(objectId);
@@ -331,6 +359,7 @@
 						!!taskWorkbench.snapshot<{ editingId: string | null }>(`${taskKey}::comment-draft`)
 							?.editingId,
 					refresh: async () => {
+						if (opened.session.isConnected && !runtimeError) return;
 						await navView?.refresh();
 						const current = await repository.get(objectId);
 						if (current.code !== 0)
@@ -340,10 +369,17 @@
 							};
 					}
 				}) ?? (() => {});
+			titleEditing = false;
 			title = String(getNamedMap(opened.doc, 'meta').get('title') ?? opened.handle.object.title);
 			appearance = opened.handle.object.appearance ?? null;
 			commentBlockId = null;
 			commentNonce = 0;
+			const syncExternalTitle = (next: unknown) => {
+				if (titleEditing || typeof next !== 'string' || next === title) return;
+				title = next;
+				taskWorkbench?.setTitle(taskKey, next || get(t)('flow.nav.untitled'));
+			};
+			let lastMetadataTitle = opened.handle.object.title;
 			unsubscribeState = opened.session.state.subscribe((value) => (syncState = value));
 			unsubscribeFlowError = opened.flowError.subscribe((value) => {
 				if (value) runtimeError = value;
@@ -355,7 +391,13 @@
 			unsubscribeOthers = [
 				opened.pending.subscribe((value) => (pending = value)),
 				opened.offline.recovering.subscribe((value) => (recoveringEdits = value)),
-				opened.metadata?.subscribe((value) => (objectMetadata = value)) ?? (() => {}),
+				opened.metadata?.subscribe((value) => {
+					objectMetadata = value;
+					if (value && value.title !== lastMetadataTitle) {
+						lastMetadataTitle = value.title;
+						syncExternalTitle(value.title);
+					}
+				}) ?? (() => {}),
 				opened.bodyPending?.subscribe((value) => (bodyPending = value)) ?? (() => {}),
 				opened.recoveryDraft.subscribe((value) => (drafts = value)),
 				opened.readOnly.subscribe((value) => (readOnly = value)),
@@ -365,14 +407,21 @@
 					commentStructureRevision++;
 				})
 			];
-			let stopCommentStructure = () => {};
+			let stopDocEvents = () => {};
+			let seenDocGeneration = false;
 			unsubscribeOthers.push(
 				opened.docGeneration.subscribe(() => {
-					stopCommentStructure();
+					stopDocEvents();
 					const root = opened.doc.getMap('doc'),
+						meta = getNamedMap(opened.doc, 'meta'),
 						physical = root.get('children');
 					const physicalId = (physical as unknown as { id?: string } | null)?.id ?? null;
-					stopCommentStructure = opened.doc.subscribe((batch) => {
+					const metaId = (meta as unknown as { id?: string } | null)?.id ?? null;
+					if (seenDocGeneration) {
+						syncExternalTitle(meta.get('title'));
+					}
+					seenDocGeneration = true;
+					stopDocEvents = opened.doc.subscribe((batch) => {
 						if (
 							batch.events.some(
 								(event) =>
@@ -382,9 +431,12 @@
 							)
 						)
 							commentStructureRevision++;
+						if (metaId !== null && batch.events.some((event) => event.target === metaId)) {
+							syncExternalTitle(meta.get('title'));
+						}
 					});
 				}),
-				() => stopCommentStructure()
+				() => stopDocEvents()
 			);
 
 			// Presence identity: who this user is, as a summary (id, display name, colour).
@@ -397,16 +449,17 @@
 				});
 			}
 		} catch (error) {
+			if (disposed || openedObjectId !== objectId) return;
 			const typed = error as FlowError;
 			const migration = editorMigrationState(typed);
-			if (object?.object_type === 'page' && migration) {
+			if (object.object_type === 'page' && migration) {
 				legacyEditorObject = { ...object, editor_state: migration };
 				return;
 			}
-			const fallback = await unsupportedFallback(objectId);
-			if (openedObjectId !== objectId) return;
+			const kind = registryObjectType(object.object_type);
+			const fallback = kind && resolveRenderer(kind, 'canvas') ? null : object;
 			if (fallback) unsupportedObject = fallback;
-			else loadError = error as FlowError;
+			else loadError = typed;
 		}
 	}
 
@@ -540,24 +593,14 @@
 		}
 	}
 
-	/** The object, when it is readable but its type has no registered canvas renderer. */
-	async function unsupportedFallback(objectId: string): Promise<FlowObjectView | null> {
-		const result = await repository.get(objectId);
-		if (result.code !== 0 || !result.data) return null;
-		const kind = registryObjectType(result.data.object_type);
-		return kind && resolveRenderer(kind, 'canvas') ? null : result.data;
-	}
-
-	onMount(() => {
-		void openCurrent();
-	});
-
 	$effect(() => {
 		void page.params.objectId;
-		void openCurrent();
+		void untrack(() => openCurrent());
 	});
 
 	onDestroy(() => {
+		activeOpenController?.abort();
+		activeOpenController = null;
 		unregisterTask();
 		disposed = true;
 		teardownSubscriptions();
@@ -766,6 +809,7 @@
 					commentRevision={`${commentStructureRevision}:${docGeneration}:${toolActions?.join(',') ?? ''}`}
 					{commentNonce}
 					selectedTool={activeTool ?? lastTool}
+					visible={activeTool !== null}
 					onclose={closeTool}
 				/>
 			</FlowResizablePane>
@@ -782,17 +826,26 @@
 		/>
 	</div>
 {:else if loadError}
-	<div class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center" role="alert">
-		<h1 class="text-page font-semibold text-fg">
-			{loadError.code === 'not_found'
+	<div
+		class="flex flex-1 items-center justify-center p-8"
+		data-testid="flow-load-error"
+		data-error-code={loadError.code}
+	>
+		<StateBlock
+			kind={loadError.code === 'not_found'
+				? 'notFound'
+				: loadError.code === 'forbidden' || loadError.code === 'feature_disabled'
+					? 'forbidden'
+					: 'loadFailed'}
+			headingLevel={1}
+			title={loadError.code === 'not_found'
 				? $t('flow.route.notFoundTitle')
 				: isOriginNotAllowlisted(loadError)
 					? $t('flow.route.originTitle')
 					: $t('flow.route.disabledTitle')}
-		</h1>
-		<p class="max-w-md text-support text-fg-muted">
-			{$t(flowErrorI18nKey(loadError))}
-		</p>
+			message={$t(flowErrorI18nKey(loadError))}
+			action={{ label: $t('flow.route.handshakeFailedRetry'), run: retryOpen, primary: true }}
+		/>
 	</div>
 {:else if legacyEditorObject}
 	<FlowPageToolbar
@@ -977,6 +1030,7 @@
 					title = value;
 					onTitleInput();
 				}}
+				onTitleEditing={(editing) => (titleEditing = editing)}
 				onAppearance={(value) => (appearance = value)}
 			/>
 			{#if canvasRenderer}
@@ -992,6 +1046,7 @@
 						bind:pageTools={canvasTools}
 						doc={entry.doc}
 						scopeId={entry.handle.scopeId}
+						workspaceId={(objectMetadata ?? entry.handle.object).workspace_id ?? null}
 						pickerScopeId={flowScopeId()}
 						canConvert={conversionAvailability(objectMetadata ?? entry.handle.object).mode !==
 							'unavailable'}

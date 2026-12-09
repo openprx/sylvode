@@ -780,7 +780,10 @@ async fn every_field_is_validated_and_a_refusal_writes_nothing() {
         with("runner_url", json!("https://93.184.216.34\\.x.example")),
         "runner_url: must not contain a backslash",
     ));
-    cases.push((with("cli", json!("vim")), "cli: must be claude, codex, opencode or agy"));
+    cases.push((
+        with("cli", json!("Bad-CLI!")),
+        "cli: must be 1 to 32 lowercase ASCII letters or digits",
+    ));
     cases.push((with("channel", json!("pigeon")), "channel: must be tmux or headless"));
     cases.push((
         with("working_directory", json!("relative")),

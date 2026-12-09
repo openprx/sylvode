@@ -3,13 +3,15 @@
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { botsApi, type Bot } from '#lib/api/bots.js';
+	import { isBotTransportSurface, surfaceLabelKey } from '#lib/bots/transport-surfaces.js';
 	import {
 		operationLogsApi,
 		type BotOperationLog,
 		type BotOperationOutcome
 	} from '#lib/api/operation-logs.js';
 	import Button from '#lib/ui/button/Button.svelte';
-	import Input from '#lib/components/Input.svelte';
+	import Select from '#lib/ui/select/Select.svelte';
 	import { toast } from '#lib/stores/toast.js';
 	import { requireRouteParam } from '#lib/utils/route-params.js';
 	import { get } from 'svelte/store';
@@ -17,24 +19,61 @@
 
 	const workspaceId = requireRouteParam(page.params.workspaceId, 'workspaceId');
 	const pageSize = 50;
+	const ALL_BOTS = '__all__';
+
+	const TOOL_PRESETS = [
+		'issues.list',
+		'issues.create',
+		'issues.update',
+		'form_records.list',
+		'form_records.create',
+		'flow.read',
+		'flow.update',
+		'sites.update',
+		'drafts.create'
+	];
 
 	let logs = $state<BotOperationLog[]>([]);
+	let bots = $state<Bot[]>([]);
 	let loading = $state(true);
-	let botIdFilter = $state('');
+	let botIdFilter = $state(ALL_BOTS);
 	let toolNameFilter = $state('');
 	let outcomeFilter = $state<BotOperationOutcome | ''>('');
 	let cursorHistory = $state<Array<string | null>>([null]);
 	let pageIndex = $state(0);
 	let nextCursor = $state<string | null>(null);
 
+	const ALL_OUTCOMES = '__all__';
+	const botOptions = $derived([
+		{ value: ALL_BOTS, label: $t('uxP4.connections.allBots') },
+		...bots.map((bot) => ({ value: bot.id, label: bot.name }))
+	]);
+	const outcomeOptions = $derived([
+		{ value: ALL_OUTCOMES, label: $t('connections.allResults') },
+		{ value: 'ok', label: $t('connections.resultOk') },
+		{ value: 'error', label: $t('connections.resultError') }
+	]);
+
+	function surfaceLabel(surface: string): string {
+		return isBotTransportSurface(surface) ? $t(surfaceLabelKey(surface)) : surface;
+	}
+
 	onMount(() => {
-		void loadLogs();
+		void Promise.all([loadBots(), loadLogs()]);
 	});
+
+	async function loadBots() {
+		const res = await botsApi.list(workspaceId);
+		if (res.code === 0 && res.data) {
+			bots = res.data;
+		}
+	}
 
 	async function loadLogs(cursor: string | null = cursorHistory[pageIndex] ?? null) {
 		loading = true;
+		const effectiveBotId = botIdFilter === ALL_BOTS ? undefined : botIdFilter.trim() || undefined;
 		const response = await operationLogsApi.list(workspaceId, {
-			bot_id: botIdFilter.trim() || undefined,
+			bot_id: effectiveBotId,
 			tool_name: toolNameFilter.trim() || undefined,
 			outcome: outcomeFilter || undefined,
 			cursor: cursor || undefined,
@@ -58,7 +97,7 @@
 	}
 
 	function resetFilters() {
-		botIdFilter = '';
+		botIdFilter = ALL_BOTS;
 		toolNameFilter = '';
 		outcomeFilter = '';
 		applyFilters();
@@ -84,6 +123,45 @@
 	function botLabel(log: BotOperationLog): string {
 		return log.bot_name || get(t)('people.someone');
 	}
+
+	function actionSummary(log: BotOperationLog): string {
+		const tr = get(t);
+		const method = (log.method || '').toUpperCase();
+		const isRead = method === 'GET' || method === 'HEAD';
+		const subject = `${log.tool_name ?? ''} ${log.path ?? ''}`.toLowerCase();
+
+		if (subject.includes('draft')) return tr('uxP4.connections.actionSummary.draftsAction');
+		if (subject.includes('issue') || subject.includes('work_item')) {
+			return isRead
+				? tr('uxP4.connections.actionSummary.issuesRead')
+				: tr('uxP4.connections.actionSummary.issuesWrite');
+		}
+		if (subject.includes('form') || subject.includes('record')) {
+			return isRead
+				? tr('uxP4.connections.actionSummary.formsRead')
+				: tr('uxP4.connections.actionSummary.formsWrite');
+		}
+		if (subject.includes('flow')) {
+			return isRead
+				? tr('uxP4.connections.actionSummary.flowRead')
+				: tr('uxP4.connections.actionSummary.flowWrite');
+		}
+		if (subject.includes('site')) {
+			return isRead
+				? tr('uxP4.connections.actionSummary.sitesRead')
+				: tr('uxP4.connections.actionSummary.sitesWrite');
+		}
+		if (subject.includes('project')) {
+			return isRead
+				? tr('uxP4.connections.actionSummary.projectsRead')
+				: tr('uxP4.connections.actionSummary.projectsWrite');
+		}
+		if (method === 'POST') return tr('uxP4.connections.actionSummary.fallbackPost');
+		if (method === 'PUT') return tr('uxP4.connections.actionSummary.fallbackPut');
+		if (method === 'PATCH') return tr('uxP4.connections.actionSummary.fallbackPatch');
+		if (method === 'DELETE') return tr('uxP4.connections.actionSummary.fallbackDelete');
+		return tr('uxP4.connections.actionSummary.fallbackGet');
+	}
 </script>
 
 <div class="mx-auto max-w-7xl space-y-6">
@@ -96,8 +174,9 @@
 				id: 'refresh',
 				label: $t('connections.refresh'),
 				kind: 'secondary',
-				run: () => loadLogs(),
-				disabledReason: loading ? $t('common.loading') : undefined
+				run: () => {
+					if (!loading) void loadLogs();
+				}
 			}
 		]}
 	/>
@@ -105,38 +184,44 @@
 	<section class="rounded-card border border-line bg-raised p-4">
 		<div class="grid gap-3 md:grid-cols-[1fr_1fr_180px_auto] md:items-end">
 			<div>
-				<label for="operation-bot-filter" class="mb-1 block text-support font-medium text-fg"
-					>{$t('connections.bot')}</label
-				>
-				<Input
-					id="operation-bot-filter"
-					bind:value={botIdFilter}
-					placeholder={$t('connections.botFilterPlaceholder')}
+				<Select
+					label={$t('connections.bot')}
+					value={botIdFilter}
+					options={botOptions}
+					placeholder={$t('uxP4.connections.botSelectPlaceholder')}
+					searchable
+					onchange={(v) => {
+						botIdFilter = v ?? ALL_BOTS;
+					}}
 				/>
 			</div>
 			<div>
-				<label for="operation-tool-filter" class="mb-1 block text-support font-medium text-fg"
+				<label for="operation-tool-filter" class="mb-1 block text-meta font-medium text-fg-muted"
 					>{$t('connections.tool')}</label
 				>
-				<Input
+				<input
 					id="operation-tool-filter"
+					type="text"
+					list="operation-tool-presets"
 					bind:value={toolNameFilter}
-					placeholder="form_records.list"
+					placeholder={$t('uxP4.connections.toolPlaceholder')}
+					class="h-8 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
 				/>
+				<datalist id="operation-tool-presets">
+					{#each TOOL_PRESETS as preset (preset)}
+						<option value={preset}></option>
+					{/each}
+				</datalist>
 			</div>
 			<div>
-				<label for="operation-outcome-filter" class="mb-1 block text-support font-medium text-fg"
-					>{$t('connections.result')}</label
-				>
-				<select
-					id="operation-outcome-filter"
-					bind:value={outcomeFilter}
-					class="h-10 w-full rounded-control border border-input bg-field px-3 text-label text-fg"
-				>
-					<option value="">{$t('connections.allResults')}</option>
-					<option value="ok">{$t('connections.resultOk')}</option>
-					<option value="error">{$t('connections.resultError')}</option>
-				</select>
+				<Select
+					label={$t('connections.result')}
+					value={outcomeFilter || ALL_OUTCOMES}
+					options={outcomeOptions}
+					onchange={(v) => {
+						outcomeFilter = v === 'ok' || v === 'error' ? v : '';
+					}}
+				/>
 			</div>
 			<div class="flex gap-2">
 				<Button variant="primary" onclick={applyFilters} disabled={loading}
@@ -181,18 +266,19 @@
 									<div class="font-medium text-fg">{botLabel(log)}</div>
 								</td>
 								<td class="px-4 py-3">
-									<div class="font-mono text-meta font-medium text-fg">
-										{log.tool_name || $t('connections.directRest')}
-									</div>
-									<div class="mt-1 max-w-md truncate font-mono text-meta text-fg-muted">
-										{log.method}
-										{log.path}
+									<div class="font-medium text-fg">{actionSummary(log)}</div>
+									<div
+										class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-meta text-fg-muted"
+									>
+										<span>{log.tool_name || $t('connections.directRest')}</span>
+										<span aria-hidden="true">·</span>
+										<span class="max-w-md truncate">{log.method} {log.path}</span>
 									</div>
 								</td>
 
 								<td class="px-4 py-3">
-									<span class="rounded bg-surface px-2 py-1 font-mono text-meta text-fg"
-										>{log.surface}</span
+									<span class="rounded-control bg-surface px-2 py-1 text-meta text-fg"
+										>{surfaceLabel(log.surface)}</span
 									>
 								</td>
 

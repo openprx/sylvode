@@ -102,8 +102,8 @@
 			}
 		},
 		"customise": {
-			"open": "Customise",
-			"title": "Customise navigation",
+			"open": "Customize",
+			"title": "Customize navigation",
 			"lead": "Your changes apply to you only.",
 			"hide": "Hide",
 			"show": "Show",
@@ -117,7 +117,7 @@
 			"saveFailed": "Your changes could not be saved.",
 			"hiddenSection": "Hidden by you",
 			"close": "Close",
-			"empty": "Nothing to customise here.",
+			"empty": "Nothing to customize here.",
 			"expand": "Expand",
 			"collapse": "Collapse"
 		},

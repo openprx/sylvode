@@ -8,7 +8,21 @@ use axum::{
 use platform::app::AppState;
 
 pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
+    let bot_stream_ctx = api::events::bot_stream::BotStreamContext::from_runtime();
     Router::new()
+        // Unified bot event stream (protected, bot token required)
+        .route(
+            "/api/v1/bot/events/stream",
+            get(api::events::bot_stream::events_stream)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                ))
+                .route_layer(axum_middleware::from_fn(
+                    api::events::bot_stream::enforce_http_error_status,
+                ))
+                .layer(axum::Extension(bot_stream_ctx)),
+        )
         // Bot token management routes (protected)
         .route(
             "/api/v1/workspaces/{workspace_id}/bots",
@@ -183,9 +197,13 @@ pub(super) fn routes(auth_state: &AppState) -> Router<AppState> {
         // Upload route (protected)
         .route(
             "/api/v1/upload",
-            post(routes::upload::upload_file).route_layer(axum_middleware::from_fn_with_state(
-                auth_state.clone(),
-                middleware::bot_auth::bot_or_user_auth_middleware,
-            )),
+            post(routes::upload::upload_file)
+                .route_layer(axum_middleware::from_fn_with_state(
+                    auth_state.clone(),
+                    middleware::bot_auth::bot_or_user_auth_middleware,
+                ))
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    routes::upload::max_upload_bytes().saturating_add(1024 * 1024),
+                )),
         )
 }

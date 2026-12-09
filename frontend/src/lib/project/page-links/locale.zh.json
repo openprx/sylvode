@@ -48,7 +48,7 @@
 	"layout": {
 		"notAvailable": "暂不可用",
 		"actionUnknown": "操作未定义",
-		"unknownNode": "不支持的组件:{type}",
+		"unknownNode": "不支持的组件：{type}",
 		"failed": "此面板无法显示。",
 		"sourceError": "部分数据无法加载。",
 		"noRows": "暂无内容",
@@ -59,7 +59,7 @@
 		"hiddenNote": "{title} 已隐藏。",
 		"submit": "提交",
 		"confirm": "确认",
-		"invokeConfirmTitle": "运行 {package} 的 {action}?",
+		"invokeConfirmTitle": "运行 {package} 的 {action}？",
 		"actionFailed": "操作未完成。",
 		"editor": {
 			"title": "在此创建",
@@ -75,7 +75,7 @@
 			"modeLabel": "来源",
 			"modeExisting": "使用已有布局",
 			"modeJson": "编写 JSON",
-			"modeMarket": "从市场选择",
+			"modeMarket": "从插件市场选择",
 			"modeStructure": "结构",
 			"structure": {
 				"title": "布局结构",
@@ -122,21 +122,21 @@
 				}
 			},
 			"loading": "加载中...",
-			"noLayouts": "这里还没有布局,请用 JSON 编写一个。",
+			"noLayouts": "这里还没有布局，请用 JSON 编写一个。",
 			"pickLabel": "布局",
-			"jsonLabel": "布局(JSON)",
+			"jsonLabel": "布局（JSON）",
 			"syntax": "不是有效的 JSON。",
 			"validating": "检查中...",
 			"valid": "校验通过。",
 			"preview": "预览",
 			"previewEmpty": "布局校验通过后显示预览。",
-			"conditionLabel": "仅在满足时显示(可选)",
-			"conditionHelp": "基于 params、data、slot、viewer 的表达式,仅影响显示。",
+			"conditionLabel": "仅在满足时显示（可选）",
+			"conditionHelp": "基于 params、data、slot、viewer 的表达式，仅影响显示。",
 			"place": "放置到此处",
 			"saveAndPlace": "保存并放置",
 			"remove": "移除",
-			"removeTitle": "从此插槽移除 {title}?",
-			"removeBody": "布局仍然保留,可以再次放置。",
+			"removeTitle": "从此插槽移除 {title}？",
+			"removeBody": "布局仍然保留，可以再次放置。",
 			"removeFailed": "无法移除该放置。",
 			"error": {
 				"generic": "布局的这一部分无效。",
@@ -159,7 +159,7 @@
 			},
 			"placeNeedsLayout": "请先选择要放置的布局。",
 			"placeNeedsValid": "布局还不合法，请先修正。",
-			"placeNeedsMarket": "市场中的布局随其软件包一起放置。",
+			"placeNeedsMarket": "插件市场中的布局随其插件包一起放置。",
 			"placeValidating": "正在检查布局…"
 		}
 	}

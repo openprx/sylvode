@@ -19,6 +19,7 @@ import type { EditorAdapterContract, EngineDiff, RelativeSelection } from './typ
 import { markdownBlocks, pageClipboardNode, plainPasteBlocks } from './editor-clipboard';
 import { pageUndoManager, editorSessionDiagnostic, editorSessionAvailable } from './editor-session';
 import { createPageSchema, safeEditorHref, type FlowMark, type FlowBlock } from './editor-schema';
+import { loadLoro } from './loro-loader';
 import { isRegisteredBlockType } from './renderer-registry';
 import {
 	presenceInitials,
@@ -88,6 +89,7 @@ let modulesPromise: Promise<{
 function loadEngineModules() {
 	if (!modulesPromise) {
 		modulesPromise = Promise.all([
+			loadLoro(),
 			import('prosemirror-model'),
 			import('prosemirror-state'),
 			import('prosemirror-view'),
@@ -96,7 +98,7 @@ function loadEngineModules() {
 			import('./vendor/loro-prosemirror/index'),
 			import('./body/node-views'),
 			import('./editor-block-cut')
-		]).then(([pm, pmState, pmView, pmCommands, pmKeymap, loroPm, bodyViews, blockCut]) => ({
+		]).then(([, pm, pmState, pmView, pmCommands, pmKeymap, loroPm, bodyViews, blockCut]) => ({
 			pm,
 			pmState,
 			pmView,
@@ -144,6 +146,9 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 	private plainPasteUntil = 0;
 	private plainPasteArmed = false;
 	private copiedBlockRange: { from: number; to: number } | null = null;
+	private reverseMappingDoc: import('prosemirror-model').Node | null = null;
+	private reverseMappingSource: unknown = null;
+	private reverseMapping = new WeakMap<import('prosemirror-model').Node, string>();
 
 	constructor(doc: LoroDocType, hooks: EditorAdapterHooks = {}) {
 		this.doc = doc;
@@ -216,18 +221,34 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 		return this.cursorFor(state, block, $anchor.parentOffset, $head.parentOffset);
 	}
 
+	private reverseIdMap(
+		state: import('prosemirror-state').EditorState
+	): WeakMap<import('prosemirror-model').Node, string> | null {
+		const mapping = this.mods?.loroPm.loroSyncPluginKey.getState(state)?.mapping;
+		if (!mapping) return null;
+		// LoroSyncPlugin mutates `mapping` in place on `doc-changed` and replaces it on remote
+		// snapshots; keying by both the immutable `state.doc` and `mapping` keeps lookups O(1)
+		// without ever reading stale node identities.
+		if (this.reverseMappingDoc !== state.doc || this.reverseMappingSource !== mapping) {
+			const next = new WeakMap<import('prosemirror-model').Node, string>();
+			for (const [id, mapped] of mapping) {
+				if (mapped && !Array.isArray(mapped)) next.set(mapped, id);
+			}
+			this.reverseMapping = next;
+			this.reverseMappingDoc = state.doc;
+			this.reverseMappingSource = mapping;
+		}
+		return this.reverseMapping;
+	}
+
 	private cursorFor(
 		state: import('prosemirror-state').EditorState,
 		block: import('prosemirror-model').Node,
 		anchor: number,
 		head: number
 	): PresenceCursor | null {
-		const mapping = this.mods?.loroPm.loroSyncPluginKey.getState(state)?.mapping;
-		if (!mapping) return null;
-		for (const [id, mapped] of mapping) {
-			if (mapped === block) return { blockId: id, anchor, head };
-		}
-		return null;
+		const blockId = this.reverseIdMap(state)?.get(block);
+		return blockId ? { blockId, anchor, head } : null;
 	}
 
 	private reportPresence(state: import('prosemirror-state').EditorState): void {
@@ -249,6 +270,7 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 			state: import('prosemirror-state').EditorState,
 			peers: ReadonlyArray<RemotePresence>
 		) => {
+			if (peers.length === 0) return pmView.DecorationSet.empty;
 			const decorations: import('prosemirror-view').Decoration[] = [];
 			for (const peer of peers) {
 				if (!peer.cursor) continue;
@@ -316,11 +338,18 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 			key,
 			state: {
 				init: (_config, state) => decorate(state, this.remotePeers),
-				apply: (tr, previous, _old, newState) => {
+				apply: (tr, previous, oldState, newState) => {
 					const meta = tr.getMeta(key) as { peers: ReadonlyArray<RemotePresence> } | undefined;
 					if (meta) return decorate(newState, meta.peers);
-					// Remote/local content changes move blocks: recompute from the same peers.
-					return tr.docChanged
+					if (this.remotePeers.length === 0) return pmView.DecorationSet.empty;
+					const syncKey = this.mods?.loroPm.loroSyncPluginKey;
+					const syncChanged =
+						syncKey !== undefined &&
+						(Boolean(tr.getMeta(syncKey)) ||
+							syncKey.getState(oldState)?.mapping !== syncKey.getState(newState)?.mapping);
+					// Remote/local content changes and LoroSyncPlugin `doc-changed` mapping updates move
+					// or replace block node instances: recompute from the same peers.
+					return tr.docChanged || syncChanged
 						? decorate(newState, this.remotePeers)
 						: previous.map(tr.mapping, tr.doc);
 				}
@@ -363,7 +392,66 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 		pmState: PmStateModule,
 		pmView: PmViewModule
 	): import('prosemirror-state').Plugin {
+		const writingKey = new pmState.PluginKey<import('prosemirror-view').DecorationSet>(
+			'flowWritingDecorations'
+		);
+		const computeDecorations = (state: import('prosemirror-state').EditorState) => {
+			const reverseIds = this.reverseIdMap(state);
+			const hidden: import('prosemirror-view').Decoration[] = [];
+			let collapsedIndent: number | null = null;
+			const orderedAtDepth = new Map<number, number>();
+			state.doc.forEach((node, pos) => {
+				const identity = reverseIds?.get(node);
+				if (identity)
+					hidden.push(
+						pmView.Decoration.node(pos, pos + node.nodeSize, {
+							'data-block-id': identity,
+							'data-block-kind': node.type.name
+						})
+					);
+				const indent = Number(node.attrs.indent) || 0;
+				for (const depth of orderedAtDepth.keys()) if (depth > indent) orderedAtDepth.delete(depth);
+				if (node.type.name === 'orderedItem') {
+					const number = (orderedAtDepth.get(indent) ?? (Number(node.attrs.order) || 1) - 1) + 1;
+					orderedAtDepth.set(indent, number);
+					hidden.push(
+						pmView.Decoration.node(pos, pos + node.nodeSize, { 'data-order': String(number) })
+					);
+				} else orderedAtDepth.delete(indent);
+				if (collapsedIndent !== null && indent <= collapsedIndent) collapsedIndent = null;
+				if (collapsedIndent !== null)
+					hidden.push(
+						pmView.Decoration.node(pos, pos + node.nodeSize, {
+							style: 'display:none',
+							'aria-hidden': 'true'
+						})
+					);
+				if (collapsedIndent === null && node.type.name === 'toggle' && node.attrs.collapsed)
+					collapsedIndent = indent;
+			});
+			return pmView.DecorationSet.create(state.doc, hidden);
+		};
 		return new pmState.Plugin({
+			key: writingKey,
+			state: {
+				init: (_config, state) => computeDecorations(state),
+				apply: (tr, prev, oldState, newState) => {
+					const syncKey = this.mods?.loroPm.loroSyncPluginKey;
+					const syncChanged =
+						syncKey !== undefined &&
+						(Boolean(tr.getMeta(syncKey)) ||
+							syncKey.getState(oldState)?.mapping !== syncKey.getState(newState)?.mapping);
+					if (!tr.docChanged && !syncChanged) return prev;
+					// LoroSyncPlugin mutates `mapping` in place on its appended `doc-changed`
+					// transaction without changing `newState.doc`; clear the cached reverse WeakMap
+					// so decorations, presence cursors, and blockIdAtPos see the new Node instances.
+					if (syncChanged) {
+						this.reverseMappingDoc = null;
+						this.reverseMappingSource = null;
+					}
+					return computeDecorations(newState);
+				}
+			},
 			props: {
 				handleTextInput: (view, from, to, text) => {
 					if (
@@ -566,43 +654,7 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 					view.dispatch(view.state.tr.setNodeAttribute(nodePos, attr, !node.attrs[attr]));
 					return true;
 				},
-				decorations: (state) => {
-					const hidden: import('prosemirror-view').Decoration[] = [];
-					let collapsedIndent: number | null = null;
-					const orderedAtDepth = new Map<number, number>();
-					state.doc.forEach((node, pos) => {
-						const identity = this.cursorFor(state, node, 0, 0)?.blockId;
-						if (identity)
-							hidden.push(
-								pmView.Decoration.node(pos, pos + node.nodeSize, {
-									'data-block-id': identity,
-									'data-block-kind': node.type.name
-								})
-							);
-						const indent = Number(node.attrs.indent) || 0;
-						for (const depth of orderedAtDepth.keys())
-							if (depth > indent) orderedAtDepth.delete(depth);
-						if (node.type.name === 'orderedItem') {
-							const number =
-								(orderedAtDepth.get(indent) ?? (Number(node.attrs.order) || 1) - 1) + 1;
-							orderedAtDepth.set(indent, number);
-							hidden.push(
-								pmView.Decoration.node(pos, pos + node.nodeSize, { 'data-order': String(number) })
-							);
-						} else orderedAtDepth.delete(indent);
-						if (collapsedIndent !== null && indent <= collapsedIndent) collapsedIndent = null;
-						if (collapsedIndent !== null)
-							hidden.push(
-								pmView.Decoration.node(pos, pos + node.nodeSize, {
-									style: 'display:none',
-									'aria-hidden': 'true'
-								})
-							);
-						if (collapsedIndent === null && node.type.name === 'toggle' && node.attrs.collapsed)
-							collapsedIndent = indent;
-					});
-					return pmView.DecorationSet.create(state.doc, hidden);
-				}
+				decorations: (state) => writingKey.getState(state) ?? pmView.DecorationSet.empty
 			}
 		});
 	}
@@ -719,7 +771,7 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 						])
 					)
 				: undefined,
-			attributes: (state) => {
+			attributes: () => {
 				const life = this.hooks.lifecycleInfo?.();
 				return {
 					role: 'textbox',
@@ -729,9 +781,7 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 					...editorSessionDiagnostic(this.doc),
 					'data-editor-ref-count': String(life?.refs ?? -1),
 					'data-editor-generation': String(life?.generation ?? -1),
-					'data-editor-retired-count': String(life?.retired ?? -1),
-					'data-editor-pm-anchor': String(state.selection.anchor),
-					'data-editor-pm-head': String(state.selection.head)
+					'data-editor-retired-count': String(life?.retired ?? -1)
 				};
 			},
 			handleKeyDown: (_view, event) => {

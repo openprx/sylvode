@@ -6,8 +6,6 @@
 	import { locale, t } from 'svelte-i18n';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import WatchingGroup from '#lib/nav/WatchingGroup.svelte';
-	import { watchDrag } from '#lib/nav/watching.svelte.js';
 	import { isFlowCanvasRoute } from '#lib/flow/page-layout.js';
 	import { projectOptionsStore } from '#lib/stores/project-options.js';
 	import { clearFeedback, registerTipSink } from '#lib/surface/feedback.svelte.js';
@@ -18,8 +16,8 @@
 	import RegionBoundary from '#lib/ui/state-block/RegionBoundary.svelte';
 	import '#lib/ui/foundations/visually-hidden.css';
 	import { resolvedTheme, setTheme, theme } from '#lib/theme.js';
-	import { setLocale } from '#lib/i18n/index.js';
-	import { taskResource, type TaskWorkbench } from '#lib/workbench/tabs.js';
+	import { isSupportedLocale, setLocale } from '#lib/i18n/index.js';
+	import { taskResource, type TaskTab, type TaskWorkbench } from '#lib/workbench/tabs.js';
 	import { normalizeAppLocale, type AccountControls } from './account/account-model';
 	import { defaultColumnApis } from './column/column-apis';
 	import { ColumnData } from './column/column-data.svelte';
@@ -28,7 +26,7 @@
 	import SecondaryColumn from './column/SecondaryColumn.svelte';
 	import { scopeChangeTarget } from './column/scope';
 	import type { ColumnViewer } from './column/types';
-	import { provideShell } from './context';
+	import { provideRailShortcuts, provideShell } from './context';
 	import ContentFrame from './content/ContentFrame.svelte';
 	import {
 		DESTINATIONS,
@@ -89,6 +87,7 @@
 	const shell = new ShellState({ userId });
 	provideShell(shell);
 	const shortcuts = new RailShortcuts({ userId });
+	provideRailShortcuts(shortcuts);
 	const data = new ColumnData(defaultColumnApis);
 	const sources = defaultPaletteSources;
 
@@ -105,15 +104,8 @@
 	const flowCanvas = $derived(isFlowCanvasRoute(page.route.id));
 	const projects = $derived($projectOptionsStore.items);
 	const workspaces = $derived(data.workspaces.items);
-	const watchWorkspace = $derived(
-		session.ready
-			? (session.workspaceId ??
-					workspaces.find((workspace) => workspace.id === shell.lastWorkspaceId)?.id ??
-					(workspaces.length === 1 ? workspaces[0].id : null))
-			: null
-	);
 	const flow = $derived<FlowAvailability>({
-		personal: session.personalFlow,
+		personal: session.loadingProfile ? undefined : session.personalFlow,
 		workspaces: session.flowWorkspaces
 	});
 	const lastFor = (key: Parameters<ShellState['lastFor']>[0], scope: string) =>
@@ -137,6 +129,12 @@
 
 	// What "Pin current page to rail" would add; the label comes from what the shell has loaded.
 	const currentLabel = $derived.by(() => {
+		if (ctx.issueId) {
+			const tab = $workbench.tabs.find((item) => item.key === $workbench.active);
+			return (
+				host.title?.identifier || (tab && !tab.title.startsWith('workbench.') ? tab.title : '')
+			);
+		}
 		if (ctx.formId && ctx.projectId)
 			return data.formsOf(ctx.projectId).items.find((form) => form.id === ctx.formId)?.name ?? '';
 		if (ctx.projectId) return projects.find((p) => p.id === ctx.projectId)?.name ?? '';
@@ -194,12 +192,25 @@
 		});
 	}
 
+	function openNarrowList(destination?: Destination) {
+		if (destination !== undefined) narrowDestination = destination;
+		const wasContent = shell.narrowView !== 'list';
+		shell.showList();
+		if (
+			narrow &&
+			wasContent &&
+			typeof window !== 'undefined' &&
+			window.history.state?.svNarrowView !== 'list'
+		) {
+			window.history.pushState({ ...(window.history.state ?? {}), svNarrowView: 'list' }, '');
+		}
+	}
+
 	function toggleColumn(destination: Destination) {
 		shell.toggleCollapsed(destination, { flowCanvas });
 	}
 	function chooseDestination(destination: Destination) {
-		narrowDestination = destination;
-		shell.showList();
+		openNarrowList(destination);
 	}
 
 	// --- command palette ---
@@ -277,7 +288,7 @@
 					setTheme(action.arg);
 				return;
 			case 'language':
-				if (action.arg === 'zh' || action.arg === 'en') setLocale(action.arg);
+				if (action.arg && isSupportedLocale(action.arg)) setLocale(action.arg);
 				return;
 			case 'pin-current':
 				if (currentPage) shortcuts.add(currentPage);
@@ -323,6 +334,25 @@
 		if ($projectOptionsStore.loaded)
 			void shortcuts.validate((item) => checkShortcut(item, projects));
 	});
+	// Lazily load cross-workspace project options only when the command palette opens.
+	$effect(() => {
+		if (paletteOpen && session.userId && !$projectOptionsStore.loaded) {
+			void projectOptionsStore.ensureLoaded(false, { priorityWorkspaceId: session.workspaceId });
+		}
+	});
+
+	// Sync loaded tab titles into shell.recent so Recent shows real document/form/project names.
+	$effect(() => {
+		const syncTitle = (tab: TaskTab) => {
+			if (tab.title.startsWith('workbench.')) return;
+			const resolved = tabTitle(tab.title).trim();
+			if (resolved) shell.updateRecentTitle(tab.url, resolved);
+		};
+		workbench.onTitleChanged = syncTitle;
+		return () => {
+			if (workbench.onTitleChanged === syncTitle) workbench.onTitleChanged = null;
+		};
+	});
 
 	afterNavigate(() => {
 		host.noteNavigation(new URL(page.url.href));
@@ -342,6 +372,16 @@
 
 	onMount(() => {
 		const stopTips = registerTipSink((tip) => host.applyTip(tip));
+		const onPopState = (event: PopStateEvent) => {
+			if (!narrow) return;
+			if (event.state?.svNarrowView === 'list') {
+				shell.showList();
+			} else if (shell.narrowView === 'list') {
+				narrowDestination = null;
+				shell.showContent();
+			}
+		};
+		window.addEventListener('popstate', onPopState);
 		const stopKeys = installShellKeys({
 			globalShortcuts: () => host.globalShortcuts,
 			actions: {
@@ -356,6 +396,7 @@
 			}
 		});
 		return () => {
+			window.removeEventListener('popstate', onPopState);
 			stopTips();
 			stopKeys();
 		};
@@ -383,6 +424,7 @@
 		<NarrowTopBar
 			model={railModel}
 			ondestination={chooseDestination}
+			onsearch={() => (paletteOpen = true)}
 			{account}
 			{shortcuts}
 			{currentPage}
@@ -405,11 +447,6 @@
 		</div>
 	{/if}
 
-	{#if narrow && !showList && watchDrag.item && !watchDrag.item.entry}
-		<div class="watch-drop">
-			<div class="watch-drop-surface"><WatchingGroup ws={watchDrag.item.ws} /></div>
-		</div>
-	{/if}
 	{#if showList}
 		{#if settingsMode}
 			<div class="list-slot" class:fill={narrow}>
@@ -422,7 +459,6 @@
 				<RegionBoundary region="secondary column">
 					<SecondaryColumn
 						destination={columnDestination}
-						{watchWorkspace}
 						{ctx}
 						{url}
 						routeId={page.route.id}
@@ -439,7 +475,7 @@
 	{/if}
 
 	<div class="content-slot" class:hidden={!showContent}>
-		{#if narrow}<BackToListRow label={backLabel} onclick={() => shell.showList()} />{/if}
+		{#if narrow}<BackToListRow label={backLabel} onclick={() => openNarrowList()} />{/if}
 		<ContentFrame {host} {workbench} {userId} {ready} bind:contentRoot>
 			{@render children()}
 		</ContentFrame>
@@ -475,19 +511,6 @@
 		background: var(--rf-bg);
 		color: var(--rf-text);
 		font-family: var(--rf-font-sans-stack);
-	}
-	.watch-drop {
-		position: relative;
-		z-index: var(--rf-z-overlay);
-	}
-	.watch-drop-surface {
-		position: absolute;
-		inset: 0 0 auto;
-		box-shadow: var(--rf-shadow-overlay);
-		max-height: 40dvh;
-		overflow-y: auto;
-		padding-inline: var(--rf-space-5);
-		background: var(--rf-nav);
 	}
 	.app.narrow {
 		flex-direction: column;

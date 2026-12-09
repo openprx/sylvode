@@ -53,6 +53,7 @@ await suite.checkAsync('loading keeps the label for width and marks the button b
 		children: label
 	});
 	assert(html.includes('aria-busy="true"'), 'busy');
+	assert(/<button[^>]*\sdisabled/.test(html), 'loading disables native button submission');
 	assert(html.includes('Save') && html.includes('Saving...'), 'label and verb share the cell');
 	assert(html.includes('content hidden') || /class="content[^"]*hidden/.test(html), 'label hidden');
 });

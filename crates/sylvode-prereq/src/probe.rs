@@ -409,7 +409,14 @@ impl Checker {
     /// reported as information.
     #[must_use]
     pub fn check_cli(&self, cli: Cli, selected: bool, binary: Option<&Path>) -> Component {
-        let name = format!("cli.{}", cli.name());
+        self.check_cli_named(cli.name(), selected, binary)
+    }
+
+    /// The `cli.<cli_name>` row from `<binary> --version` for any built-in or custom CLI.
+    /// Only a `selected` CLI can fail; any other is reported as information.
+    #[must_use]
+    pub fn check_cli_named(&self, cli_name: &str, selected: bool, binary: Option<&Path>) -> Component {
+        let name = format!("cli.{cli_name}");
         let judge = |finding: Finding| -> (Status, bool) {
             if selected {
                 self.status(ComponentKind::Cli, finding)
@@ -424,9 +431,13 @@ impl Checker {
                 )
             }
         };
-        let Some(path) = self.locate_override(cli.name(), binary) else {
+        let default_bin = binary
+            .and_then(|p| p.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(cli_name);
+        let Some(path) = self.locate_override(cli_name, binary) else {
             let (status, required) = judge(Finding::Missing);
-            return Component::new(name, false, status, required).with_hint(moved_binary_hint(cli.name()));
+            return Component::new(name, false, status, required).with_hint(moved_binary_hint(default_bin));
         };
         let version = match self.run(&path, &["--version"]) {
             RunOutcome::Exited { code: Some(0), stdout } => parse_version_token(&stdout),
@@ -441,7 +452,7 @@ impl Checker {
         component.path = Some(path.to_string_lossy().into_owned());
         component.version = version;
         if finding == Finding::Unparsable {
-            component.hint = Some(format!("could not read the version from `{} --version`", cli.name()));
+            component.hint = Some(format!("could not read the version from `{default_bin} --version`"));
         }
         component
     }

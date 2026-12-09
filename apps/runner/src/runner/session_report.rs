@@ -147,7 +147,12 @@ pub fn permissions_for(cli: &str, cli_args: Option<&str>, screen: Option<&str>) 
     let footer = profile(cli)
         .and_then(|p| p.footer_bypass)
         .zip(screen)
-        .is_some_and(|(text, screen)| screen.to_lowercase().contains(text));
+        .is_some_and(|(text, screen)| screen.to_lowercase().contains(text))
+        || (cli == "prx"
+            && screen.is_some_and(|s| {
+                let lower = s.to_lowercase();
+                lower.contains("full autonomy") || lower.contains("autonomous")
+            }));
     match cli_args {
         Some(args) => {
             let words: Vec<String> = args.split_whitespace().map(str::to_string).collect();
@@ -161,14 +166,21 @@ pub fn permissions_for(cli: &str, cli_args: Option<&str>, screen: Option<&str>) 
                     other => other,
                 },
                 "opencode" => {
-                    if footer {
+                    if generic_bypasses(cli, &words) || footer {
                         Permissions::Bypass
                     } else {
                         Permissions::Unknown
                     }
                 }
-                _ => {
+                "claude" => {
                     if words_bypass_permissions(&words) || footer {
+                        Permissions::Bypass
+                    } else {
+                        Permissions::Normal
+                    }
+                }
+                other => {
+                    if generic_bypasses(other, &words) || footer {
                         Permissions::Bypass
                     } else {
                         Permissions::Normal
@@ -479,10 +491,10 @@ pub fn observe(
     program: Option<&Path>,
     name: &Slot,
 ) -> Option<Observation> {
-    let process_names = config.runner.cli_settings(name.cli()).map_or_else(
-        || vec![name.cli().to_string()],
-        |settings| settings.process_names.to_vec(),
-    );
+    let process_names = config
+        .runner
+        .cli_settings(name.cli())
+        .map_or_else(|| vec![name.cli().to_string()], |settings| settings.process_names);
     let record = state.read_session_record(name);
     let (target, source) = target_of(&config.runner, name, record.as_ref())?;
     let exists = tmux.has_session(&target).unwrap_or(false);
@@ -571,21 +583,12 @@ struct Context {
     tmux: Tmux,
     state: StateDir,
     path: std::path::PathBuf,
-    claude: Option<std::path::PathBuf>,
-    codex: Option<std::path::PathBuf>,
-    opencode: Option<std::path::PathBuf>,
-    agy: Option<std::path::PathBuf>,
+    programs: std::collections::BTreeMap<String, std::path::PathBuf>,
 }
 
 impl Context {
     fn program_of(&self, cli: &str) -> Option<&Path> {
-        match cli {
-            "claude" => self.claude.as_deref(),
-            "codex" => self.codex.as_deref(),
-            "opencode" => self.opencode.as_deref(),
-            "agy" => self.agy.as_deref(),
-            _ => None,
-        }
+        self.programs.get(cli).map(std::path::PathBuf::as_path)
     }
 }
 
@@ -595,14 +598,39 @@ fn context(config: &crate::config::Config) -> Option<Context> {
     let checker = Checker::new(InstallKind::RunnerTmux);
     let program = checker.locate(&config.runner.tmux.binary)?;
     let socket = super::tmux::SocketName::new(&config.runner.tmux.socket_name).ok()?;
+    let mut programs = std::collections::BTreeMap::new();
+    for (cli, binary) in [
+        ("claude", config.runner.cli.claude.binary.as_str()),
+        ("codex", config.runner.cli.codex.binary.as_str()),
+        ("opencode", config.runner.cli.opencode.binary.as_str()),
+        ("agy", config.runner.cli.agy.binary.as_str()),
+    ] {
+        if let Some(found) = checker.locate(binary) {
+            programs.insert(cli.to_string(), found);
+        }
+    }
+    for preset in super::config::EXTRA_CLI_PRESETS {
+        if let Some(resolved) = config.runner.resolve_cli(preset.name)
+            && let Some(found) = checker.locate(&resolved.binary)
+        {
+            programs.insert(preset.name.to_string(), found);
+        }
+    }
+    for cli in config.runner.cli.extra.keys() {
+        if programs.contains_key(cli) {
+            continue;
+        }
+        if let Some(resolved) = config.runner.resolve_cli(cli)
+            && let Some(found) = checker.locate(&resolved.binary)
+        {
+            programs.insert(cli.clone(), found);
+        }
+    }
     Some(Context {
         tmux: Tmux::new(socket).with_program(program),
         state,
         path,
-        claude: checker.locate(&config.runner.cli.claude.binary),
-        codex: checker.locate(&config.runner.cli.codex.binary),
-        opencode: checker.locate(&config.runner.cli.opencode.binary),
-        agy: checker.locate(&config.runner.cli.agy.binary),
+        programs,
     })
 }
 
@@ -708,14 +736,37 @@ pub fn agy_permissions(words: &[String]) -> Permissions {
     Permissions::Normal
 }
 
-/// The posture of the configured commands: one row per CLI that can run (claude always, codex,
-/// opencode and agy when enabled). opencode's permissions are not controlled, so its headless
-/// channel counts as bypass.
+/// Whether generic preset or custom CLI command words disable approval checks.
 #[must_use]
-pub fn postures_of(runner: &RunnerConfig) -> Vec<(&'static str, Posture)> {
+pub fn generic_bypasses(cli: &str, words: &[String]) -> bool {
+    if cli == "pi" {
+        return true;
+    }
+    if words_bypass_permissions(words) || codex_bypasses(words) || agy_bypasses(words) {
+        return true;
+    }
+    let mut iter = words.iter();
+    while let Some(word) = iter.next() {
+        if matches!(
+            word.as_str(),
+            "--always-approve" | "--auto" | "--auto-approve" | "--yolo" | "--trust-all-tools" | "--approval-mode=yolo"
+        ) {
+            return true;
+        }
+        if word == "--approval-mode" && iter.next().is_some_and(|v| v == "yolo") {
+            return true;
+        }
+    }
+    false
+}
+
+/// The posture of the configured commands: one row per CLI that can run (`claude` always, plus
+/// `codex`, `opencode`, `agy`, and any enabled preset/custom CLI under `[runner.cli.*]`).
+#[must_use]
+pub fn postures_of(runner: &RunnerConfig) -> Vec<(String, Posture)> {
     let claude = &runner.cli.claude;
     let mut rows = vec![(
-        "claude",
+        "claude".to_string(),
         Posture {
             tmux: words_bypass_permissions(&claude.launch_command),
             headless: words_bypass_permissions(&claude.headless_args),
@@ -724,18 +775,19 @@ pub fn postures_of(runner: &RunnerConfig) -> Vec<(&'static str, Posture)> {
     let codex = &runner.cli.codex;
     if codex.enabled {
         rows.push((
-            "codex",
+            "codex".to_string(),
             Posture {
                 tmux: codex_bypasses(&codex.launch_command),
                 headless: codex_bypasses(&codex.headless_args),
             },
         ));
     }
-    if runner.cli.opencode.enabled {
+    let opencode = &runner.cli.opencode;
+    if opencode.enabled {
         rows.push((
-            "opencode",
+            "opencode".to_string(),
             Posture {
-                tmux: false,
+                tmux: generic_bypasses("opencode", &opencode.launch_command),
                 headless: true,
             },
         ));
@@ -743,12 +795,25 @@ pub fn postures_of(runner: &RunnerConfig) -> Vec<(&'static str, Posture)> {
     let agy = &runner.cli.agy;
     if agy.enabled {
         rows.push((
-            "agy",
+            "agy".to_string(),
             Posture {
                 tmux: agy_bypasses(&agy.launch_command),
                 headless: agy_bypasses(&agy.headless_args),
             },
         ));
+    }
+    for cli in runner.cli.extra.keys() {
+        if let Some(resolved) = runner.resolve_cli(cli)
+            && resolved.enabled
+        {
+            rows.push((
+                cli.clone(),
+                Posture {
+                    tmux: generic_bypasses(cli, &resolved.launch_command),
+                    headless: generic_bypasses(cli, &resolved.headless_args),
+                },
+            ));
+        }
     }
     rows
 }

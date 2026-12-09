@@ -185,7 +185,8 @@ mod tests {
             "revocation_endpoint_auth_methods_supported": ["none"],
             "scopes_supported": [
                 "projects:read", "work_items:read", "work_items:write", "forms:read", "forms:write",
-                "notifications:read", "notifications:write", "tasks:read", "offline_access"
+                "forms:events", "notifications:read", "notifications:write", "tasks:read",
+                "approvals:read", "approvals:write", "offline_access"
             ],
             "authorization_response_iss_parameter_supported": true,
             "client_id_metadata_document_supported": false
@@ -227,7 +228,8 @@ mod tests {
             "bearer_methods_supported": ["header"],
             "scopes_supported": [
                 "projects:read", "work_items:read", "work_items:write", "forms:read", "forms:write",
-                "notifications:read", "notifications:write", "tasks:read"
+                "forms:events", "notifications:read", "notifications:write", "tasks:read",
+                "approvals:read", "approvals:write"
             ],
             "resource_name": "Sylvode API"
         });

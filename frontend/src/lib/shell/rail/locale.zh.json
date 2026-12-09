@@ -5,8 +5,9 @@
 			"destinations": "导航目的地",
 			"homeUnread": "{label}，{count} 条未读通知",
 			"editNavigation": "编辑导航",
+			"unpinShortcut": "从左侧导航移除 {label}",
 			"more": "更多",
-			"account": "账户：{name}",
+			"account": "账号：{name}",
 			"editor": {
 				"title": "编辑导航",
 				"fixedLabel": "始终显示",

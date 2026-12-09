@@ -5,6 +5,7 @@
 		"grantEvents": "接收 {id} 订阅的事件",
 		"grantNotify": "显示通知并播放提示音",
 		"tray": "插件通知",
+		"dismiss": "关闭此通知",
 		"more": "{plugin} 还有更多通知",
 		"blocked": "提示音已被浏览器阻止，点击启用",
 		"unavailable": "此记录已不可用。",

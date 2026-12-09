@@ -8,13 +8,15 @@ import { apiClient } from '#lib/api/client.js';
 import { authApi, type User } from '#lib/api/auth.js';
 import { flowApi } from '#lib/api/flow.js';
 import { formsApi } from '#lib/api/forms.js';
+import { issuesApi } from '#lib/api/issues.js';
 import { notificationsApi } from '#lib/api/notifications.js';
 import { workspacesApi } from '#lib/api/workspaces.js';
-import { clearLayoutDataCache } from '#lib/layout/data.js';
 import { navStore } from '#lib/nav/store.svelte.js';
+import { spacesStore } from '#lib/spaces/store.svelte.js';
 import { authStore, verifySession } from '#lib/stores/auth.js';
 import { flowFeatureStore } from '#lib/stores/flow-feature.js';
 import { projectOptionsStore, type ProjectOption } from '#lib/stores/project-options.js';
+import { setUnreadCount, unreadNotificationsStore } from '#lib/stores/unread-notifications.js';
 import { confirmAction } from '#lib/ui/dialog/confirm.js';
 import { isAdminUser } from '#lib/utils/auth.js';
 import { type WorkspaceRole } from '#lib/workspace/home.js';
@@ -36,7 +38,7 @@ export interface SignOutGuard {
  */
 export class ShellSession {
 	user = $state.raw<User | null>(null);
-	/** True until the profile check, the unread count and the project list of the user have landed. */
+	/** True until the profile verification check has landed. */
 	loadingProfile = $state(true);
 	unread = $state(0);
 	personalFlow = $state(false);
@@ -80,7 +82,9 @@ export class ShellSession {
 		const result = await authApi.logout();
 		if (!apiClient.isAuthResultCurrent(result)) return;
 		navStore.clear();
-		clearLayoutDataCache();
+		spacesStore.clear();
+		setUnreadCount(0);
+		void import('#lib/layout/data.js').then((m) => m.clearLayoutDataCache());
 		const cleared = authStore.logout();
 		const epoch = apiClient.getAuthSessionEpoch();
 		await cleared;
@@ -99,11 +103,13 @@ export async function checkShortcut(
 	if (shortcut.kind === 'project')
 		return projects.some((p) => p.id === shortcut.projectId) ? 'available' : 'gone';
 	const result =
-		shortcut.kind === 'form' && shortcut.formId
-			? await formsApi.get(shortcut.formId)
-			: shortcut.kind === 'flow-page' && shortcut.objectId
-				? await flowApi.getObject(shortcut.objectId)
-				: null;
+		shortcut.kind === 'issue' && shortcut.objectId
+			? await issuesApi.get(shortcut.objectId)
+			: shortcut.kind === 'form' && shortcut.formId
+				? await formsApi.get(shortcut.formId)
+				: shortcut.kind === 'flow-page' && shortcut.objectId
+					? await flowApi.getObject(shortcut.objectId)
+					: null;
 	if (!result) return 'available';
 	if (result.code === 0) return 'available';
 	return result.code === 403 || result.code === 404 ? 'gone' : 'error';
@@ -115,17 +121,19 @@ export function createShellSession(): ShellSession {
 
 	const stops = [
 		authStore.subscribe((value) => (session.user = value.user ?? null)),
-		flowFeatureStore.subscribe((value) => (session.flowWorkspaces = value))
+		flowFeatureStore.subscribe((value) => (session.flowWorkspaces = value)),
+		unreadNotificationsStore.subscribe((count) => (session.unread = count))
 	];
 
 	let mounted = $state(false);
 	let actor = $state<string | null | undefined>(undefined);
 	let run = 0;
 
-	// One Flow flag read per workspace change; any non-success result reads as disabled.
+	// One Flow flag read per workspace change once the session is verified, so pre-auth aborts
+	// never poison `flowFeatureStore` to `false`.
 	$effect(() => {
 		const workspaceId = session.workspaceId;
-		if (workspaceId) void flowFeatureStore.refresh(workspaceId);
+		if (session.ready && workspaceId) void flowFeatureStore.refresh(workspaceId);
 	});
 
 	// Re-read the member role whenever the workspace (or user) changes; null until it lands.
@@ -144,12 +152,18 @@ export function createShellSession(): ShellSession {
 
 	$effect(() => {
 		projectOptionsStore.selectUser(session.userId);
-		if (session.userId && !session.loadingProfile) void projectOptionsStore.ensureLoaded();
+		const workspaceId = session.workspaceId;
+		if (session.userId && !session.loadingProfile && workspaceId) {
+			void projectOptionsStore.ensureWorkspaceLoaded(workspaceId);
+		}
 	});
 
+	let lastUnreadFetchAt = 0;
 	async function fetchUnread() {
+		if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+		lastUnreadFetchAt = Date.now();
 		const response = await notificationsApi.getUnreadCount();
-		if (response.code === 0 && response.data) session.unread = response.data.count;
+		if (response.code === 0 && response.data) setUnreadCount(response.data.count);
 	}
 
 	async function loadProfile(): Promise<void> {
@@ -174,17 +188,14 @@ export function createShellSession(): ShellSession {
 		}
 
 		projectOptionsStore.selectUser(get(authStore).user?.id ?? null);
-		await Promise.all([
-			fetchUnread(),
-			projectOptionsStore.ensureLoaded(),
-			flowApi.getCapabilities().then((result) => {
-				if (mine !== run || !apiClient.isAuthSessionEpoch(verifiedEpoch)) return;
-				session.personalFlow = result.code === 0 && !!result.data;
-			})
-		]);
-
-		if (mine !== run || !apiClient.isAuthSessionEpoch(verifiedEpoch)) return;
 		session.loadingProfile = false;
+
+		// Non-blocking background metadata so the shell and primary route render immediately.
+		void fetchUnread();
+		void flowApi.getCapabilities().then((result) => {
+			if (mine !== run || !apiClient.isAuthSessionEpoch(verifiedEpoch)) return;
+			session.personalFlow = result.code === 0 && !!result.data;
+		});
 	}
 
 	$effect(() => {
@@ -197,8 +208,23 @@ export function createShellSession(): ShellSession {
 
 	onMount(() => {
 		mounted = true;
-		const timer = setInterval(() => void fetchUnread(), UNREAD_POLL_MS);
-		return () => clearInterval(timer);
+		const timer = setInterval(() => {
+			if (document.visibilityState === 'visible') void fetchUnread();
+		}, UNREAD_POLL_MS);
+		const onVisibilityChange = () => {
+			if (
+				document.visibilityState === 'visible' &&
+				session.ready &&
+				Date.now() - lastUnreadFetchAt >= UNREAD_POLL_MS
+			) {
+				void fetchUnread();
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+		};
 	});
 	onDestroy(() => {
 		mounted = false;

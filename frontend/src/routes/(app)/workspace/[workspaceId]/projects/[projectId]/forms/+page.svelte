@@ -61,20 +61,50 @@
 			void openForm(formId, { syncUrl: false });
 	});
 
-	onMount(async () => {
-		await Promise.all([
-			fp.loaders.loadCommerce(),
-			loadProject(),
-			loadForms(),
-			loadTemplatePackages(),
-			loadWorkspaceMembers()
-		]);
+	let projectLoadGen = 0;
+	let templatesLoadedWorkspace = '';
+	$effect(() => {
+		const workspaceId = s.workspaceId;
+		const projectId = s.projectId;
+		if (!workspaceId || !projectId) return;
+		const gen = ++projectLoadGen;
+		void untrack(async () => {
+			s.loading = true;
+			s.formsSessionReady = false;
+			s.project = null;
+			s.forms = [];
+			s.showCreateForm = false;
+			if (templatesLoadedWorkspace !== workspaceId) {
+				s.templatePackages = [];
+				templatesLoadedWorkspace = '';
+			}
+			fp.loaders.clearSelectedFormState();
+			await Promise.all([
+				fp.loaders.loadCommerce(),
+				loadProject(),
+				loadForms(),
+				loadWorkspaceMembers()
+			]);
+			if (gen !== projectLoadGen) return;
 
-		await restoreRecordDetailFromUrl();
-		s.loading = false;
-		if (!s.formsSessionKey) cleanFormsSession();
-		s.formsSessionReady = true;
-		await attachFormsSession();
+			await restoreRecordDetailFromUrl();
+			if (gen !== projectLoadGen) return;
+			s.loading = false;
+			if (!s.formsSessionKey) cleanFormsSession();
+			s.formsSessionReady = true;
+			await attachFormsSession();
+		});
+	});
+
+	// Defer template-package catalogue loading until the Create Form panel is actually shown.
+	$effect(() => {
+		const workspaceId = s.workspaceId;
+		const createVisible = !s.loading && (s.showCreateForm || s.forms.length === 0);
+		if (!workspaceId || !createVisible || templatesLoadedWorkspace === workspaceId) return;
+		templatesLoadedWorkspace = workspaceId;
+		untrack(() => {
+			void loadTemplatePackages();
+		});
 	});
 
 	$effect(() => {
@@ -176,7 +206,7 @@
 <div class="sr-only" role="status" aria-live="polite" data-record-live-region>{s.liveMessage}</div>
 
 <div
-	class="mx-auto max-w-7xl space-y-5"
+	class="mx-auto max-w-7xl space-y-3"
 	bind:this={s.formsSessionRoot}
 	onfocusout={rememberFormsFocus}
 	aria-busy={s.formsSessionTransitioning}

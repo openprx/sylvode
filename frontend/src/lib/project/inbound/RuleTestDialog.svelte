@@ -1,6 +1,7 @@
 <svelte:options runes />
 
 <script lang="ts">
+	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
 	import { inboundApi, type RuleBody } from '#lib/api/inbound.js';
 	import { relativeTime } from '#lib/project/agent-tasks/time.js';
@@ -10,11 +11,14 @@
 	import Segmented from '#lib/ui/segmented/Segmented.svelte';
 	import Select from '#lib/ui/select/Select.svelte';
 	import TipBar from '#lib/ui/tip-bar/TipBar.svelte';
+	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import Textarea from '#lib/ui/textarea/Textarea.svelte';
 	import RuleTestOutcome from './RuleTestOutcome.svelte';
 	import { severityKey, severityOfRank } from './status';
 	import {
+		SAMPLE_DEFAULT_KIND,
 		SAMPLE_MAX_BYTES,
+		SAMPLE_SPEC,
 		begin,
 		buildRequest,
 		defaultEvent,
@@ -29,7 +33,7 @@
 		type TestMode,
 		type TestState
 	} from './test-view';
-	import type { InboundEvent, Source } from './wire';
+	import { SEVERITIES, type InboundEvent, type Severity, type Source } from './wire';
 
 	interface Props {
 		open: boolean;
@@ -69,8 +73,56 @@
 	let mode = $state<TestMode>('recent');
 	let chosenEvent = $state<string | null>(null);
 	let sample = $state('');
+	let sampleEventId = $state('');
+	let sampleOccurredAt = $state('');
+	const defaultSampleTitle = () => get(t)('uxP4.inbound.sampleDefaultTitle');
+	let sampleFormKind = $state(SAMPLE_DEFAULT_KIND);
+	let sampleFormSeverity = $state<Severity>('high');
+	let sampleFormTitle = $state('');
+	let rawJsonMode = $state(false);
 	let sampleClientError = $state<SampleError | null>(null);
 	let run = $state<TestState>(IDLE);
+
+	const severityOptions = $derived(
+		SEVERITIES.map((value) => ({ value, label: $t(severityKey(value)) }))
+	);
+
+	function syncJsonFromForm() {
+		sampleClientError = null;
+		sample = JSON.stringify(
+			{
+				spec: SAMPLE_SPEC,
+				event_id: sampleEventId || randomUuid(),
+				occurred_at: sampleOccurredAt || new Date().toISOString(),
+				kind: sampleFormKind.trim() || SAMPLE_DEFAULT_KIND,
+				severity: sampleFormSeverity,
+				title: sampleFormTitle.trim() || defaultSampleTitle()
+			},
+			null,
+			2
+		);
+	}
+
+	function toggleRawJson() {
+		if (rawJsonMode) {
+			const parsed = parseSample(sample);
+			if (parsed.ok) {
+				const env = parsed.envelope;
+				if (typeof env.kind === 'string' && env.kind.trim()) sampleFormKind = env.kind;
+				if (
+					typeof env.severity === 'string' &&
+					(SEVERITIES as readonly string[]).includes(env.severity)
+				) {
+					sampleFormSeverity = env.severity as Severity;
+				}
+				if (typeof env.title === 'string') sampleFormTitle = env.title;
+			}
+			rawJsonMode = false;
+		} else {
+			syncJsonFromForm();
+			rawJsonMode = true;
+		}
+	}
 
 	// Late answers of a source or event load, or of a run, that the person has moved past.
 	let loadSeq = 0;
@@ -87,6 +139,12 @@
 		chosenEvent = null;
 		mode = 'recent';
 		sample = '';
+		sampleEventId = '';
+		sampleOccurredAt = '';
+		sampleFormKind = SAMPLE_DEFAULT_KIND;
+		sampleFormSeverity = 'high';
+		sampleFormTitle = defaultSampleTitle();
+		rawJsonMode = false;
 		sampleClientError = null;
 		run = IDLE;
 	}
@@ -110,7 +168,13 @@
 
 	async function start() {
 		reset();
-		sample = sampleText(randomUuid(), new Date(), sampleKind);
+		const now = new Date();
+		sampleEventId = randomUuid();
+		sampleOccurredAt = now.toISOString();
+		sampleFormKind = sampleKind && sampleKind.trim() !== '' ? sampleKind : SAMPLE_DEFAULT_KIND;
+		sampleFormSeverity = 'high';
+		sampleFormTitle = defaultSampleTitle();
+		sample = sampleText(sampleEventId, now, sampleFormKind);
 		const mine = loadSeq;
 		const answer = await inboundApi.listSources(projectId);
 		if (mine !== loadSeq) return;
@@ -286,16 +350,71 @@
 					disabledReason={noEvents ? $t('inbound.test.noEvents') : undefined}
 				/>
 			{:else}
-				<div class="sample">
-					<Textarea
-						label={$t('inbound.test.sample')}
-						bind:value={sample}
-						rows={14}
-						spellcheck={false}
-						helper={$t('inbound.test.more.sampleHelp')}
-						error={sampleError ?? undefined}
-						disabled={running}
-					/>
+				<div class="sample" data-testid="rule-test-sample">
+					<div class="sample-head">
+						<span class="muted">{$t('uxP4.inbound.sampleFormHint')}</span>
+						<Button
+							variant="text"
+							size="sm"
+							disabled={running}
+							onclick={toggleRawJson}
+							data-testid="toggle-raw-json"
+						>
+							{rawJsonMode ? $t('uxP4.inbound.backToForm') : $t('uxP4.inbound.editRawJson')}
+						</Button>
+					</div>
+
+					{#if rawJsonMode}
+						<Textarea
+							label={$t('inbound.test.sample')}
+							bind:value={sample}
+							rows={14}
+							spellcheck={false}
+							helper={$t('inbound.test.more.sampleHelp')}
+							error={sampleError ?? undefined}
+							disabled={running}
+						/>
+					{:else}
+						<div class="sample-form" data-testid="rule-test-sample-form">
+							<div class="sample-row">
+								<TextField
+									label={$t('uxP4.inbound.sampleKind')}
+									placeholder={SAMPLE_DEFAULT_KIND}
+									value={sampleFormKind}
+									disabled={running}
+									oninput={(e) => {
+										sampleFormKind = e.currentTarget.value;
+										syncJsonFromForm();
+									}}
+								/>
+								<Select
+									label={$t('uxP4.inbound.sampleSeverity')}
+									value={sampleFormSeverity}
+									options={severityOptions}
+									disabled={running}
+									onchange={(v) => {
+										if (v) {
+											sampleFormSeverity = v as Severity;
+											syncJsonFromForm();
+										}
+									}}
+								/>
+							</div>
+							<TextField
+								label={$t('uxP4.inbound.sampleTitle')}
+								placeholder={$t('uxP4.inbound.sampleDefaultTitle')}
+								value={sampleFormTitle}
+								disabled={running}
+								oninput={(e) => {
+									sampleFormTitle = e.currentTarget.value;
+									syncJsonFromForm();
+								}}
+							/>
+							{#if sampleError}
+								<p class="sample-error" role="alert">{sampleError}</p>
+							{/if}
+						</div>
+					{/if}
 				</div>
 			{/if}
 		{/if}
@@ -333,6 +452,42 @@
 	.muted {
 		margin: 0;
 		color: var(--rf-secondary);
+		font-size: var(--rf-size-secondary);
+	}
+	.sample {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-3);
+	}
+	.sample-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--rf-space-2);
+	}
+	.sample-form {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-4);
+		padding: var(--rf-space-4);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-card);
+		background: var(--rf-bg);
+	}
+	.sample-row {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: var(--rf-space-4);
+	}
+	@media (min-width: 520px) {
+		.sample-row {
+			grid-template-columns: 1fr 180px;
+		}
+	}
+	.sample-error {
+		margin: 0;
+		color: var(--rf-danger);
 		font-size: var(--rf-size-secondary);
 	}
 	.sample :global(textarea) {

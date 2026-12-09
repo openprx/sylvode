@@ -337,6 +337,26 @@ pub fn posture(config: &Config) -> Vec<PostureLine> {
             }
         ),
     });
+    for cli in runner.cli.extra.keys() {
+        if let Some(resolved) = runner.resolve_cli(cli) {
+            let tmux_bypass = session_report::generic_bypasses(cli, &resolved.launch_command);
+            let headless_bypass = session_report::generic_bypasses(cli, &resolved.headless_args);
+            lines.push(PostureLine {
+                warn: resolved.enabled && (tmux_bypass || headless_bypass),
+                text: format!(
+                    "{cli}: {}, session launch command {:?}, headless arguments {:?}{}",
+                    if resolved.enabled { "enabled" } else { "disabled" },
+                    resolved.launch_command,
+                    resolved.headless_args,
+                    if resolved.enabled && (tmux_bypass || headless_bypass) {
+                        "; PERMISSION CHECKS ARE OFF"
+                    } else {
+                        ""
+                    }
+                ),
+            });
+        }
+    }
     lines
 }
 

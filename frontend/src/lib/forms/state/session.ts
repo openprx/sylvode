@@ -1,11 +1,12 @@
-import { refreshWatchedTarget } from '#lib/nav/watching.svelte.js';
 import { tick } from 'svelte';
 import {
+	buildFormsRefreshRecordParams,
 	cloneFormsSnapshot,
 	formsDraftDirty,
 	formsFingerprint,
 	type FormsSessionSnapshot,
 	mayRefreshForms,
+	preserveSelectedRecordOnRefresh,
 	recordWriteVersion,
 	restoredFormsSnapshot
 } from '#lib/workbench/forms-session.js';
@@ -14,7 +15,11 @@ import { type FormRecord, formsApi, type FormView, type UniversalForm } from '#l
 import { projectsApi } from '#lib/api/projects.js';
 import { confirmAction } from '#lib/ui/dialog/confirm.js';
 import { translate } from '#lib/forms/i18n.js';
-import { parseListPageSize } from '#lib/forms/view-arrangement.js';
+import {
+	MAX_EXPORT_RECORD_IDS,
+	parseListPage,
+	parseListPageSize
+} from '#lib/forms/view-arrangement.js';
 import { FormsController } from '#lib/forms/state/controller.js';
 import { sortViewsByDefault } from '#lib/forms/view-config.js';
 
@@ -293,19 +298,33 @@ export class SessionController extends FormsController {
 			return;
 		await this.s.formsSessionLatch.run(async () => {
 			const generation = this.s.formsSessionGeneration;
+			const expectedLoadedKey = this.s.loadedRecordQuery;
+			const paging = this.s.listPagingActive;
+			const query = this.s.recordQuery;
+			const perPage = paging ? this.s.listPageSize : query.per_page;
+			const pageNumber = paging ? parseListPage(String(this.s.recordPage), this.s.listPageSize) : 1;
+			const recordParams = buildFormsRefreshRecordParams({
+				paging,
+				recordPage: pageNumber,
+				listPageSize: this.s.listPageSize,
+				query,
+				focusedRecordIds: this.s.focusedRecordIds,
+				maxExportRecordIds: MAX_EXPORT_RECORD_IDS
+			});
 			try {
 				const [freshForms, freshForm, freshViews, freshRecords] = await Promise.all([
 					formsApi.list(this.s.projectId, { page: 1, per_page: 100 }),
 					id ? formsApi.get(id) : projectsApi.get(this.s.projectId),
 					id ? formsApi.listViews(id) : Promise.resolve({ code: 0, data: [] as FormView[] }),
 					id
-						? formsApi.listRecords(id, { page: 1, per_page: 100 })
-						: Promise.resolve({ code: 0, data: { items: [] as FormRecord[] } })
+						? formsApi.listRecords(id, recordParams)
+						: Promise.resolve({ code: 0, data: { items: [] as FormRecord[], total: 0 } })
 				]);
 				if (
 					generation !== this.s.formsSessionGeneration ||
 					key !== this.s.formsSessionKey ||
-					workbench.current.userId !== user
+					workbench.current.userId !== user ||
+					this.s.loadedRecordQuery !== expectedLoadedKey
 				)
 					return;
 				if (
@@ -318,6 +337,8 @@ export class SessionController extends FormsController {
 				}
 				this.s.formsSessionRefreshFailed = false;
 				const rows = freshRecords.data?.items ?? [];
+				const freshTotal = freshRecords.data?.total ?? rows.length;
+				const sortedViews = id ? sortViewsByDefault(freshViews.data ?? []) : [];
 				const currentForm = id ? (freshForm.data as UniversalForm) : null;
 				this.s.formsSessionRemoteRecord =
 					rows.find((row) => row.id === this.s.editingRecordId) ?? null;
@@ -325,37 +346,54 @@ export class SessionController extends FormsController {
 				const changed =
 					formsFingerprint({
 						forms: freshForms.data?.items,
-						views: freshViews.data,
-						records: rows
+						views: sortedViews,
+						records: rows,
+						total: id ? freshTotal : 0
 					}) !==
 					formsFingerprint({
 						forms: this.s.forms,
 						views: this.s.formViews,
-						records: this.s.records
+						records: this.s.records,
+						total: id ? this.s.serverRecordTotal : 0
 					});
+				if (!changed) {
+					this.s.formsSessionRemoteChanged = false;
+					return;
+				}
 				if (
 					this.formsSessionDirty() ||
 					this.s.editingRecordId !== null ||
 					this.s.recordEditorOpen
 				) {
-					if (changed) {
-						this.s.formsSessionRemoteChanged = true;
-						workbench.markChanged(key);
-					}
+					this.s.formsSessionRemoteChanged = true;
+					workbench.markChanged(key);
 					return; // Whole editing snapshot and its original CAS remain intact.
 				}
 				this.s.forms = freshForms.data?.items ?? [];
 				if (!id) return;
-				this.s.formViews = sortViewsByDefault(freshViews.data ?? []);
+				this.s.formViews = sortedViews;
 				this.s.records = rows;
-				this.s.filterPreviewRecords = rows;
-				if (this.s.selectedRecord)
-					this.s.selectedRecord = rows.find((row) => row.id === this.s.selectedRecord?.id) ?? null;
-				// Retain local filters/selection; only replace clean schema/design baselines.
-				this.s.designerSyncedFormId = '';
-				this.fp.designer.syncDesignerDrafts(currentForm);
-				this.cleanFormsGroup('design');
-				this.s.formsSessionSchemaVersion = currentForm?.schema_version ?? null;
+				this.s.serverRecordTotal = freshTotal;
+				if (
+					!recordParams.filter &&
+					!recordParams.record_ids &&
+					recordParams.page === 1 &&
+					(perPage ?? 0) >= 100
+				) {
+					this.s.filterPreviewRecords = rows;
+				}
+				this.s.selectedRecord = preserveSelectedRecordOnRefresh(
+					this.s.selectedRecord,
+					this.s.panelRecordId,
+					rows
+				);
+				// Retain local filters/selection; only replace clean schema/design baselines when changed.
+				if (currentForm && currentForm.schema_version !== this.s.formsSessionSchemaVersion) {
+					this.s.designerSyncedFormId = '';
+					this.fp.designer.syncDesignerDrafts(currentForm);
+					this.cleanFormsGroup('design');
+					this.s.formsSessionSchemaVersion = currentForm.schema_version;
+				}
 				this.s.formsSessionRemoteChanged = false;
 			} catch {
 				if (generation === this.s.formsSessionGeneration) this.s.formsSessionRefreshFailed = true;
@@ -378,8 +416,6 @@ export class SessionController extends FormsController {
 		);
 		if (!version) return { code: 409, message: translate('forms.session.conflict'), data: null };
 		const result = await formsApi.updateRecord(recordId, { ...data, ...version });
-		if (result.code === 0 && result.data)
-			refreshWatchedTarget(result.data.workspace_id, { kind: 'record', id: recordId });
 		if (result.code === 409 && result.error_code !== 'unique_conflict') {
 			this.s.formsSessionConflict = true;
 			this.s.formsSessionRemoteChanged = true;

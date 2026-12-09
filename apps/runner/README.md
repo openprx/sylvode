@@ -852,7 +852,7 @@ What the runner reads from the screen (busy, a choice, a dialog) comes from the 
 interface at the bottom of the pane, never from the transcript above it, so text in an issue
 cannot pose as a marker.
 
-The task message starts with `[Sylvode task] id=<task id> attempt=<n>/<max>`, names the issue or
+The task message starts with `[Sylvode task] task_id=<task id> attempt=<n>/<max>`, names the issue or
 proposal, and tells the agent to call `sylvode_task_get`, `sylvode_task_ack`,
 `sylvode_task_progress` and to end with `sylvode_task_complete` or `sylvode_task_fail`. While a
 task is typed and not ended, input in the session is the operator's responsibility.

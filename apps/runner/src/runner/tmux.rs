@@ -223,8 +223,27 @@ impl SocketName {
     }
 }
 
-/// The CLI types a session can be for.
-pub const SESSION_CLIS: [&str; 4] = ["claude", "codex", "opencode", "agy"];
+/// The built-in CLI presets that can run in a tmux session. Custom operator CLIs whose identifier
+/// matches `^[a-z0-9]{1,32}$` are also accepted by [`Slot`].
+pub const SESSION_CLIS: [&str; 17] = [
+    "claude",
+    "codex",
+    "agy",
+    "prx",
+    "opencode",
+    "gemini",
+    "grok",
+    "qwen",
+    "kimi",
+    "muse",
+    "vibe",
+    "mimo",
+    "kiro",
+    "trae",
+    "rovodev",
+    "openclaude",
+    "pi",
+];
 
 /// A slot: the unit that owns one queue of tasks, one state directory and one hook route.
 ///
@@ -382,11 +401,11 @@ impl Slot {
 }
 
 fn check_cli(cli: &str) -> Result<(), TmuxError> {
-    if SESSION_CLIS.contains(&cli) {
+    if super::config::is_valid_cli_name(cli) {
         Ok(())
     } else {
         Err(TmuxError::Invalid(
-            "session CLI must be claude, codex, opencode or agy".to_string(),
+            "session CLI must be 1 to 32 lowercase ASCII letters or digits".to_string(),
         ))
     }
 }
@@ -440,7 +459,7 @@ impl TmuxName {
         }
         if looks_derived(name) {
             return Err(TmuxError::Invalid(
-                "tmux session name must not look like a derived name (<KEY>-claude, <KEY>-codex, <KEY>-opencode or <KEY>-agy)"
+                "tmux session name must not look like a derived name (<KEY>-claude, <KEY>-codex, <KEY>-opencode, <KEY>-agy or <KEY>-prx)"
                     .to_string(),
             ));
         }

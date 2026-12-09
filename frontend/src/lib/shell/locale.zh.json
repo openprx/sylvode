@@ -2,7 +2,7 @@
 	"shell": {
 		"destinations": {
 			"home": "首页",
-			"projects": "项目",
+			"projects": "空间",
 			"flow": "Flow",
 			"governance": "治理",
 			"settings": "设置",
@@ -14,7 +14,10 @@
 				"account": "账号",
 				"workspace": "工作区",
 				"instance": "实例",
-				"project": "项目设置"
+				"project": "项目设置",
+				"projectAutomation": "智能体与自动化",
+				"projectAlerts": "外部接入与告警",
+				"projectStructure": "项目结构与扩展"
 			},
 			"chooseWorkspace": "选择工作区…",
 			"profile": "个人资料与外观",
@@ -28,10 +31,11 @@
 			"dashboard": "仪表盘",
 			"users": "用户",
 			"system": "系统",
-			"projectPlugins": "插件",
+			"projectPlugins": "插件与扩展",
+			"projectAlertsHub": "告警接入",
 			"installations": "安装项",
-			"navigation": "导航",
-			"drafts": "待审草稿"
+			"navigation": "侧边栏导航",
+			"drafts": "待审批队列"
 		},
 		"pageTitle": {
 			"projectApps": "Sylvode - 应用"
@@ -42,7 +46,7 @@
 		},
 		"projectNav": {
 			"overview": "概览",
-			"issues": "事项",
+			"issues": "工作项",
 			"board": "看板",
 			"cycles": "迭代",
 			"forms": "表单",

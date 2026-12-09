@@ -1,73 +1,214 @@
 <script lang="ts">
-	// Workspace home (`/workspace/{id}`, task FP-N6): the workspace's entry point into its product
-	// surfaces. Card visibility, the recent-project cut and the loader live in
-	// `#lib/workspace/home`; the Flow flag comes from the shared fail-closed `flowFeatureStore`,
-	// which the app layout already refreshes for this workspace (no second flag request here).
-	import { onMount } from 'svelte';
-	import FlowSharedBlockList from '#lib/components/flow/FlowSharedBlockList.svelte';
+	import { untrack } from 'svelte';
 	import { t } from 'svelte-i18n';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import EmptyState from '#lib/components/EmptyState.svelte';
-	import type { Project } from '#lib/api/projects.js';
-	import type { Workspace } from '#lib/api/workspaces.js';
-	import { flowFeatureStore } from '#lib/stores/flow-feature.js';
-	import { requireRouteParam } from '#lib/utils/route-params.js';
 	import {
-		WORKSPACE_ADMIN_LINKS,
-		defaultWorkspaceHomeDeps,
-		isWorkspaceAdminRole,
-		loadWorkspaceHome,
-		rememberWorkspaceName,
-		workspaceHomeCards,
-		type WorkspaceRole
-	} from '#lib/workspace/home.js';
+		ArrowRight,
+		CheckCircle2,
+		Globe,
+		Layers,
+		LayoutTemplate,
+		Lock,
+		Plus,
+		Repeat,
+		Search,
+		ShieldAlert,
+		SlidersHorizontal,
+		Sparkles,
+		TableProperties,
+		Users
+	} from '@lucide/svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
+	import Button from '#lib/ui/button/Button.svelte';
+	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
+	import FlowSharedBlockList from '#lib/components/flow/FlowSharedBlockList.svelte';
+	import KpiCard from '#lib/components/overview/KpiCard.svelte';
+	import WorkloadList from '#lib/components/overview/WorkloadList.svelte';
+	import PresetPickerModal from '#lib/spaces/PresetPickerModal.svelte';
+	import SpaceDiyDrawer from '#lib/spaces/SpaceDiyDrawer.svelte';
+	import { resolveSpaceIcon } from '#lib/spaces/icons.js';
+	import { spacesStore } from '#lib/spaces/store.svelte.js';
+	import {
+		buildSpaceTree,
+		getModuleMeta,
+		getSpaceBreadcrumb,
+		nodeKindDefaultIcon,
+		REGION_OPTION_BY_CODE,
+		resolveMountHref,
+		resolveSpacePrimaryHref
+	} from '#lib/spaces/tree.js';
+	import type { MountResponse, SpaceResponse, UserNodeKind } from '#lib/api/spaces.js';
+	import {
+		overviewApi,
+		type WorkspaceOverviewResponse,
+		type WorkspaceProjectCard
+	} from '#lib/api/overview.js';
+	import { requireRouteParam } from '#lib/utils/route-params.js';
+	import { timeAgo } from '#lib/utils/timeago.js';
+	import { isWorkspaceAdminRole, rememberWorkspaceName } from '#lib/workspace/home.js';
 
-	const workspaceId = requireRouteParam(page.params.workspaceId, 'workspaceId');
+	const workspaceId = $derived(requireRouteParam(page.params.workspaceId, 'workspaceId'));
 
 	let view = $state<'loading' | 'ready' | 'not_found' | 'failed'>('loading');
-	let workspace = $state.raw<Workspace | null>(null);
-	let role = $state<WorkspaceRole | null>(null);
-	let projectTotal = $state(0);
-	let recent = $state.raw<readonly Project[]>([]);
-	let projectsFailed = $state(false);
+	let overview = $state<WorkspaceOverviewResponse | null>(null);
 
-	const isAdmin = $derived(isWorkspaceAdminRole(role));
-	const cards = $derived(workspaceHomeCards($flowFeatureStore[workspaceId] === true, isAdmin));
+	// Space grid filter & sort
+	let searchQuery = $state('');
+	let kindFilter = $state<'all' | UserNodeKind>('all');
+	let sortBy = $state<'tree' | 'recent' | 'name'>('tree');
 
-	const linkClass =
-		'inline-flex min-h-11 items-center rounded-control text-support font-medium text-fg underline';
-	const cardClass = 'flex flex-col gap-3 rounded-card border border-line bg-raised p-6';
+	// Unified Spaces CTAs: 1-click industry templates & Space DIY drawer
+	let showPresetModal = $state(false);
+	let showCreateDrawer = $state(false);
 
-	async function load() {
-		view = 'loading';
-		const outcome = await loadWorkspaceHome(workspaceId, defaultWorkspaceHomeDeps);
-		if (outcome.status !== 'ready') {
-			view = outcome.status;
-			return;
+	let loadGen = 0;
+
+	const spacesState = $derived(spacesStore.state(workspaceId));
+	const allSpaces = $derived(spacesState.spaces);
+	const allMounts = $derived(spacesState.mounts);
+	const spaceTree = $derived(buildSpaceTree(allSpaces, allMounts));
+
+	const enabledRootMounts = $derived(spaceTree.rootMounts.filter((mount) => mount.enabled));
+	const activeMountsTotal = $derived(allMounts.filter((mount) => mount.enabled).length);
+
+	const isAdmin = $derived(isWorkspaceAdminRole(overview?.role ?? null));
+
+	const completionRate = $derived.by(() => {
+		if (!overview || overview.kpi.issues_total === 0) return 0;
+		return Math.round((overview.kpi.done_issues / overview.kpi.issues_total) * 100);
+	});
+
+	const overviewProjectsById = $derived(
+		new Map<string, WorkspaceProjectCard>(
+			(overview?.projects ?? []).map((project) => [project.id, project])
+		)
+	);
+
+	const presentNodeKinds = $derived.by((): UserNodeKind[] => {
+		const seen: UserNodeKind[] = [];
+		for (const space of spaceTree.flatSpaces) {
+			if (space.node_kind !== 'workspace_root' && !seen.includes(space.node_kind)) {
+				seen.push(space.node_kind);
+			}
 		}
-		workspace = outcome.workspace;
-		role = outcome.role;
-		projectTotal = outcome.projectTotal;
-		recent = outcome.recent;
-		projectsFailed = outcome.projectsFailed;
-		rememberWorkspaceName(workspaceId, outcome.workspace.name);
-		view = 'ready';
+		return seen;
+	});
+
+	const filteredSpaces = $derived.by(() => {
+		const q = searchQuery.trim().toLowerCase();
+		let list = spaceTree.flatSpaces.filter((space) => {
+			if (kindFilter !== 'all' && space.node_kind !== kindFilter) return false;
+			if (!q) return true;
+			if (space.name.toLowerCase().includes(q) || space.slug.toLowerCase().includes(q)) {
+				return true;
+			}
+			const mounts = spaceTree.byId.get(space.id)?.mounts ?? [];
+			return mounts.some(
+				(mount) =>
+					mount.enabled && $t(getModuleMeta(mount.module_kind).titleKey).toLowerCase().includes(q)
+			);
+		});
+
+		if (sortBy === 'name') {
+			list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+		} else if (sortBy === 'recent') {
+			list = [...list].sort((a, b) => {
+				const aTime = Date.parse(overviewProjectsById.get(a.id)?.updated_at ?? a.updated_at);
+				const bTime = Date.parse(overviewProjectsById.get(b.id)?.updated_at ?? b.updated_at);
+				return bTime - aTime;
+			});
+		}
+		return list;
+	});
+
+	function regionLabelOf(code: string): string {
+		const opt = REGION_OPTION_BY_CODE.get(code);
+		return opt ? $t(opt.labelKey) : code.toUpperCase();
 	}
 
-	onMount(() => {
-		void load();
+	function enabledMountsOf(spaceId: string): MountResponse[] {
+		return (spaceTree.byId.get(spaceId)?.mounts ?? []).filter((mount) => mount.enabled);
+	}
+
+	function childCountOf(spaceId: string): number {
+		return spaceTree.byId.get(spaceId)?.children.length ?? 0;
+	}
+
+	function parentTrailOf(space: SpaceResponse): string | null {
+		const crumbs = getSpaceBreadcrumb(space.id, spaceTree.byId);
+		if (crumbs.length <= 1) return null;
+		return crumbs
+			.slice(0, -1)
+			.map((crumb) => crumb.name)
+			.join(' / ');
+	}
+
+	function configureSpaceHref(spaceId: string): string {
+		const base = resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId });
+		return `${base}?space=${encodeURIComponent(spaceId)}`;
+	}
+
+	async function load(ws = workspaceId, forceSpaces = false) {
+		const gen = ++loadGen;
+		if (!overview || overview.workspace.id !== ws) {
+			view = 'loading';
+		}
+
+		const [res] = await Promise.all([
+			overviewApi.getWorkspaceOverview(ws),
+			spacesStore.load(ws, forceSpaces)
+		]);
+		if (gen !== loadGen) return;
+
+		if (res.code !== 0 || !res.data) {
+			if (
+				res.code === 403 ||
+				res.code === 404 ||
+				res.error_code === 'forbidden' ||
+				res.error_code === 'not_found'
+			) {
+				view = 'not_found';
+			} else {
+				view = 'failed';
+			}
+			return;
+		}
+
+		overview = res.data;
+		rememberWorkspaceName(ws, res.data.workspace.name);
+		view = 'ready';
+
+		if (page.url.searchParams.get('create') === '1') {
+			showCreateDrawer = true;
+		}
+	}
+
+	$effect(() => {
+		const ws = workspaceId;
+		if (!ws) return;
+		untrack(() => {
+			kindFilter = 'all';
+			searchQuery = '';
+			void load(ws, false);
+		});
 	});
 </script>
 
-<div class="mx-auto max-w-6xl space-y-6">
+<div class="mx-auto max-w-7xl space-y-6">
 	{#if view === 'loading'}
-		<div
-			class="rounded-card border border-line bg-raised p-6 text-fg-muted"
-			role="status"
-			aria-live="polite"
-		>
-			{$t('common.loading')}
+		<div class="space-y-4" role="status" aria-live="polite">
+			<div class="h-14 animate-pulse rounded-card border border-line bg-raised"></div>
+			<div class="grid grid-cols-2 gap-3 lg:grid-cols-6">
+				{#each [1, 2, 3, 4, 5, 6] as idx (idx)}
+					<div class="h-24 animate-pulse rounded-card border border-line bg-raised"></div>
+				{/each}
+			</div>
+			<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+				{#each [1, 2, 3] as idx (idx)}
+					<div class="h-52 animate-pulse rounded-card border border-line bg-raised"></div>
+				{/each}
+			</div>
 		</div>
 	{:else if view === 'not_found'}
 		<div data-testid="workspace-home-not-found" role="alert" class="space-y-4">
@@ -77,16 +218,15 @@
 				description={$t('workspace.home.notFoundBody')}
 			>
 				{#snippet action()}
-					<a href={resolve('/(app)/workspace')} class={linkClass}
-						>{$t('workspace.home.backToList')}</a
+					<a
+						href={resolve('/(app)/workspace')}
+						class="inline-flex min-h-8 items-center rounded-control border border-line bg-raised px-3 text-label font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
 					>
-					<button
-						type="button"
-						class="min-h-11 rounded-control border px-4 text-label font-medium"
-						onclick={() => void load()}
-					>
+						{$t('workspace.home.backToList')}
+					</a>
+					<Button variant="secondary" onclick={() => void load(workspaceId, true)}>
 						{$t('common.retry')}
-					</button>
+					</Button>
 				{/snippet}
 			</EmptyState>
 		</div>
@@ -96,150 +236,473 @@
 			role="alert"
 		>
 			<p>{$t('workspace.home.loadFailed')}</p>
-			<button
-				type="button"
-				class="min-h-11 self-start rounded-control border px-4 text-label font-medium"
-				onclick={() => void load()}
-			>
+			<Button variant="secondary" onclick={() => void load(workspaceId, true)}>
 				{$t('common.retry')}
-			</button>
+			</Button>
 		</div>
-	{:else if workspace}
-		<header class="space-y-2">
-			<div class="flex flex-wrap items-center gap-3">
-				<h1 class="text-page font-semibold break-words text-fg" data-testid="workspace-home-name">
-					{workspace.name}
-				</h1>
-				{#if role}
-					<span
-						class="rounded-full border bg-surface px-2.5 py-0.5 text-meta font-medium text-fg"
-						data-testid="workspace-home-role"
-					>
-						<span class="sr-only">{$t('workspace.home.roleLabel')}: </span>{$t(`roles.${role}`)}
-					</span>
-				{/if}
+	{:else if overview}
+		{@const ws = overview.workspace}
+		{@const kpi = overview.kpi}
+
+		<!-- Unified Workspace Header -->
+		<header
+			class="flex flex-col gap-4 border-b border-line pb-5 lg:flex-row lg:items-center lg:justify-between"
+		>
+			<div class="flex min-w-0 items-center gap-3.5">
+				<div
+					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-card bg-avatar text-title font-semibold text-on-avatar"
+				>
+					{ws.name.charAt(0).toUpperCase()}
+				</div>
+				<div class="min-w-0">
+					<div class="flex flex-wrap items-center gap-2.5">
+						<h1 class="truncate text-page font-semibold text-fg" data-testid="workspace-home-name">
+							{ws.name}
+						</h1>
+						<span
+							class="rounded-full border border-line bg-surface px-2.5 py-0.5 text-caption font-medium text-fg-muted"
+							data-testid="workspace-home-role"
+						>
+							{$t(`roles.${overview.role}`)}
+						</span>
+					</div>
+					<p class="mt-0.5 text-support text-fg-muted">
+						{$t('overview.workspaceWorkbenchSubtitle')}
+					</p>
+				</div>
 			</div>
-			<p class="text-support text-fg-muted">
-				{$t('workspace.home.slugLabel')}:
-				<code class="font-mono" data-testid="workspace-home-slug">{workspace.slug}</code>
-			</p>
-			{#if workspace.description}
-				<p class="text-fg-muted">{workspace.description}</p>
-			{/if}
+
+			<div class="flex flex-wrap items-center gap-2">
+				<a
+					href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
+					class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-line bg-raised px-3 text-label font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-surface"
+					data-testid="workspace-home-spaces-link"
+				>
+					<Layers class="h-4 w-4 text-fg-muted" aria-hidden={true} />
+					{$t('spaces.home.manageSpaces')}
+				</a>
+
+				<Button
+					variant="secondary"
+					onclick={() => (showPresetModal = true)}
+					data-testid="workspace-home-preset-btn"
+				>
+					<LayoutTemplate class="h-4 w-4" aria-hidden={true} />
+					{$t('spaces.applyPreset')}
+				</Button>
+
+				<Button
+					variant="primary"
+					onclick={() => (showCreateDrawer = true)}
+					data-testid="workspace-home-create-space-btn"
+				>
+					<Plus class="h-4 w-4" aria-hidden={true} />
+					{$t('spaces.newSpace')}
+				</Button>
+			</div>
 		</header>
 
+		<!-- 6-Dimension Workspace Health KPI Strip -->
 		<section
-			aria-label={$t('workspace.home.sections')}
-			class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+			class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
+			aria-label={$t('overview.workspaceKpiLabel')}
 		>
-			<div class={cardClass} data-testid="workspace-home-projects">
-				<div class="flex items-baseline justify-between gap-3">
+			<KpiCard
+				label={$t('spaces.home.kpiSpaces')}
+				value={spaceTree.flatSpaces.length}
+				sub={$t('spaces.home.kpiSpacesSub', {
+					values: { mounts: activeMountsTotal }
+				})}
+				icon={Layers}
+				href={resolve('/(app)/workspace/[workspaceId]/spaces', { workspaceId })}
+			/>
+			<KpiCard
+				label={$t('overview.kpiIssuesOpen')}
+				value={kpi.open_issues}
+				sub={$t('overview.kpiCompletion', { values: { rate: completionRate } })}
+				tone={kpi.overdue > 0 ? 'warning' : 'neutral'}
+				icon={CheckCircle2}
+			/>
+			<KpiCard
+				label={$t('overview.kpiActiveSprints')}
+				value={kpi.active_sprints + kpi.active_milestones}
+				sub={$t('overview.kpiActiveSprintsSub', {
+					values: { sprints: kpi.active_sprints, milestones: kpi.active_milestones }
+				})}
+				icon={Repeat}
+				href={resolve('/(app)/workspace/[workspaceId]/milestones', { workspaceId })}
+			/>
+			<KpiCard
+				label={$t('overview.kpiFormsRecords')}
+				value={kpi.records_total}
+				sub={$t('uxP4.overview.kpiFormsRecordsSub', {
+					values: { forms: kpi.forms_total, recent: kpi.records_last_7d }
+				})}
+				icon={TableProperties}
+			/>
+			<KpiCard
+				label={$t('overview.kpiTeamBots')}
+				value={kpi.human_members + kpi.bot_members}
+				sub={kpi.running_ai_tasks > 0
+					? $t('overview.kpiRunningTasks', { values: { count: kpi.running_ai_tasks } })
+					: $t('uxP4.overview.kpiTeamBotsSub', {
+							values: { humans: kpi.human_members, bots: kpi.bot_members }
+						})}
+				icon={Users}
+				href={isAdmin
+					? resolve('/(app)/workspace/[workspaceId]/members', { workspaceId })
+					: undefined}
+			/>
+			<KpiCard
+				label={$t('overview.kpiApprovalsAlerts')}
+				value={kpi.pending_drafts + kpi.open_alerts}
+				sub={kpi.pending_drafts + kpi.open_alerts === 0
+					? $t('overview.kpiAllClear')
+					: $t('overview.kpiApprovalsAlertsSub', {
+							values: { drafts: kpi.pending_drafts, alerts: kpi.open_alerts }
+						})}
+				tone={kpi.open_alerts > 0 ? 'danger' : kpi.pending_drafts > 0 ? 'warning' : 'neutral'}
+				icon={ShieldAlert}
+				href={isAdmin
+					? resolve('/(app)/workspace/[workspaceId]/settings/drafts', { workspaceId })
+					: undefined}
+			/>
+		</section>
+
+		<!-- Solo / 0-Project Direct Workbench Mounts (if any) -->
+		{#if spaceTree.systemRoot && enabledRootMounts.length > 0}
+			<section
+				class="rounded-card border border-line bg-raised p-4"
+				data-testid="workspace-home-direct-workbench"
+			>
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Sparkles class="h-4 w-4 text-primary" aria-hidden={true} />
+						<h2 class="text-label font-semibold text-fg">{$t('spaces.directWorkbench')}</h2>
+						<span class="text-caption text-fg-muted">{$t('spaces.directWorkbenchHint')}</span>
+					</div>
+					<!-- eslint-disable svelte/no-navigation-without-resolve -- configureSpaceHref uses resolve() -->
+					<a
+						href={configureSpaceHref(spaceTree.systemRoot.id)}
+						class="inline-flex items-center gap-1 text-caption font-medium text-fg-muted hover:text-fg"
+					>
+						<SlidersHorizontal class="h-3.5 w-3.5" aria-hidden={true} />
+						{$t('spaces.home.configureSpace')}
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					{#each enabledRootMounts as mount (mount.id)}
+						{@const meta = getModuleMeta(mount.module_kind)}
+						{@const ModIcon = resolveSpaceIcon(meta.icon)}
+						{@const href = resolveMountHref(workspaceId, spaceTree.systemRoot, mount)}
+						<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveMountHref -->
+						<a
+							{href}
+							class="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface px-3 py-1.5 text-meta font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
+						>
+							<ModIcon size={14} class="text-fg-muted" aria-hidden="true" />
+							<span>{$t(meta.titleKey)}</span>
+							<ArrowRight class="h-3 w-3 text-fg-muted" aria-hidden={true} />
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		<!-- Unified Spaces Matrix -->
+		<section class="space-y-4" data-testid="workspace-home-spaces">
+			<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+				<div class="flex flex-wrap items-center gap-2">
 					<h2 class="text-subhead font-semibold text-fg">
-						{$t('workspace.home.projectsTitle')}
-					</h2>
-					{#if !projectsFailed}
-						<span class="text-support text-fg-muted" data-testid="workspace-home-project-total">
-							{$t('workspace.home.projectTotal', { values: { count: projectTotal } })}
+						{$t('spaces.title')}
+						<span class="ml-1 text-support font-normal text-fg-muted">
+							({filteredSpaces.length})
 						</span>
+					</h2>
+					{#if presentNodeKinds.length > 1}
+						<div class="ml-1 flex flex-wrap items-center gap-1 rounded-control bg-surface p-0.5">
+							<button
+								type="button"
+								onclick={() => (kindFilter = 'all')}
+								class="rounded-control px-2.5 py-1 text-caption font-medium motion-safe:transition-colors {kindFilter ===
+								'all'
+									? 'bg-raised text-fg shadow-xs'
+									: 'text-fg-muted hover:text-fg'}"
+							>
+								{$t('overview.filterAllProjects')}
+							</button>
+							{#each presentNodeKinds as kind (kind)}
+								<button
+									type="button"
+									onclick={() => (kindFilter = kind)}
+									class="rounded-control px-2.5 py-1 text-caption font-medium motion-safe:transition-colors {kindFilter ===
+									kind
+										? 'bg-raised text-fg shadow-xs'
+										: 'text-fg-muted hover:text-fg'}"
+								>
+									{$t(`spaces.nodeKinds.${kind}`)}
+								</button>
+							{/each}
+						</div>
 					{/if}
 				</div>
-				{#if projectsFailed}
-					<p class="text-support text-danger" role="alert">
-						{$t('workspace.home.projectsLoadFailed')}
-					</p>
-				{:else if recent.length === 0}
-					<div data-testid="workspace-home-empty">
-						<EmptyState
-							icon="box"
-							title={$t('workspace.home.emptyTitle')}
-							description={$t('workspace.home.emptyBody')}
-						>
-							{#snippet action()}
-								<a
-									href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })}
-									class={linkClass}
-								>
-									{$t('workspace.home.newProject')}
-								</a>
-							{/snippet}
-						</EmptyState>
+
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="relative flex-1 sm:w-64 sm:flex-none">
+						<Search
+							class="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted"
+							aria-hidden={true}
+						/>
+						<input
+							type="search"
+							placeholder={$t('spaces.home.searchPlaceholder')}
+							bind:value={searchQuery}
+							class="w-full rounded-control border border-input bg-field py-1.5 pl-8 pr-3 text-meta text-fg placeholder:text-fg-muted"
+						/>
 					</div>
-				{:else}
-					<h3 class="text-support font-medium text-fg-muted">
-						{$t('workspace.home.recentProjects')}
-					</h3>
-					<ul class="space-y-1" data-testid="workspace-home-recent">
-						{#each recent as project (project.id)}
-							<li>
-								<a
-									href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]', {
-										workspaceId,
-										projectId: project.id
-									})}
-									class={`${linkClass} break-all`}
-								>
-									{project.name}
-								</a>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-				<div class="mt-auto">
-					<a
-						href={resolve('/(app)/workspace/[workspaceId]/projects', { workspaceId })}
-						class={linkClass}
+					<select
+						aria-label={$t('spaces.home.sortLabel')}
+						bind:value={sortBy}
+						class="rounded-control border border-input bg-field py-1.5 pl-2.5 pr-7 text-meta text-fg"
 					>
-						{$t('workspace.home.allProjects')}
-					</a>
+						<option value="tree">{$t('spaces.home.sortTree')}</option>
+						<option value="recent">{$t('overview.sortRecent')}</option>
+						<option value="name">{$t('overview.sortName')}</option>
+					</select>
 				</div>
 			</div>
 
-			{#if cards.flow !== 'hidden'}
-				<div class={cardClass} data-testid="workspace-home-flow">
-					<h2 class="text-subhead font-semibold text-fg">
-						{$t('workspace.home.flowTitle')}
-					</h2>
-					{#if cards.flow === 'open'}
-						<p class="text-support text-fg-muted">
-							{$t('workspace.home.flowOpenBody')}
-						</p>
-						<a
-							href={resolve('/(app)/workspace/[workspaceId]/flow', { workspaceId })}
-							class={linkClass}
-						>
-							{$t('workspace.home.flowOpen')}
-						</a>
-					{:else}
-						<p class="text-support text-fg-muted">
-							{$t('workspace.home.flowDisabledBody')}
-						</p>
-						<a
-							href={resolve('/(app)/workspace/[workspaceId]/settings/flow', { workspaceId })}
-							class={linkClass}
-						>
-							{$t('workspace.home.flowEnable')}
-						</a>
-					{/if}
+			{#if spaceTree.flatSpaces.length === 0 && enabledRootMounts.length === 0}
+				<div data-testid="workspace-home-empty">
+					<EmptyState
+						icon="box"
+						title={$t('spaces.treeEmptyTitle')}
+						description={$t('spaces.treeEmptyBody')}
+					>
+						{#snippet action()}
+							<Button variant="primary" onclick={() => (showPresetModal = true)}>
+								<LayoutTemplate class="h-4 w-4" aria-hidden={true} />
+								{$t('spaces.applyPreset')}
+							</Button>
+							<Button variant="secondary" onclick={() => (showCreateDrawer = true)}>
+								<Plus class="h-4 w-4" aria-hidden={true} />
+								{$t('spaces.newSpace')}
+							</Button>
+						{/snippet}
+					</EmptyState>
 				</div>
-			{/if}
+			{:else if filteredSpaces.length === 0 && spaceTree.flatSpaces.length > 0}
+				<EmptyState
+					icon="search"
+					title={$t('spaces.home.noMatchesTitle')}
+					description={$t('spaces.home.noMatchesDesc')}
+				/>
+			{:else if filteredSpaces.length > 0}
+				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+					{#each filteredSpaces as space (space.id)}
+						{@const SpaceIcon = resolveSpaceIcon(
+							space.icon || nodeKindDefaultIcon(space.node_kind)
+						)}
+						{@const mounts = enabledMountsOf(space.id)}
+						{@const primaryHref = resolveSpacePrimaryHref(workspaceId, space, mounts)}
+						{@const childrenCount = childCountOf(space.id)}
+						{@const trail = parentTrailOf(space)}
+						{@const stats = overviewProjectsById.get(space.id)}
+						<article
+							data-testid={`workspace-space-card-${space.id}`}
+							class="group relative flex flex-col justify-between gap-4 rounded-card border border-line bg-raised p-5 text-left motion-safe:transition-all hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface/35"
+						>
+							<div class="space-y-3">
+								<div class="flex items-start justify-between gap-2">
+									<div class="flex min-w-0 items-start gap-3">
+										<span
+											class="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-surface text-fg"
+										>
+											<SpaceIcon size={18} aria-hidden="true" />
+										</span>
+										<div class="min-w-0">
+											{#if trail}
+												<p class="truncate text-caption text-fg-muted">{trail}</p>
+											{/if}
+											<h3 class="truncate text-subhead font-semibold text-fg">
+												<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveSpacePrimaryHref -->
+												<a
+													href={primaryHref}
+													class="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-primary"
+												>
+													{space.name}
+												</a>
+												<!-- eslint-enable svelte/no-navigation-without-resolve -->
+											</h3>
+										</div>
+									</div>
 
-			{#if cards.admin}
-				<div class={cardClass} data-testid="workspace-home-admin">
-					<h2 class="text-subhead font-semibold text-fg">
-						{$t('workspace.home.adminTitle')}
-					</h2>
-					<ul class="space-y-1">
-						{#each WORKSPACE_ADMIN_LINKS as link (link.key)}
-							<li>
-								<a href={resolve(link.route, { workspaceId })} class={linkClass}
-									>{$t(link.labelKey)}</a
-								>
-							</li>
-						{/each}
-					</ul>
+									<!-- eslint-disable svelte/no-navigation-without-resolve -- configureSpaceHref uses resolve() -->
+									<a
+										href={configureSpaceHref(space.id)}
+										aria-label={$t('spaces.home.configureSpace')}
+										title={$t('spaces.home.configureSpace')}
+										class="relative z-10 shrink-0 rounded-control p-1.5 text-fg-muted motion-safe:transition-colors hover:bg-surface hover:text-fg"
+									>
+										<SlidersHorizontal class="h-4 w-4" aria-hidden={true} />
+									</a>
+									<!-- eslint-enable svelte/no-navigation-without-resolve -->
+								</div>
+
+								<!-- Node Kind + Region + Access Badges -->
+								<div class="flex flex-wrap items-center gap-1.5">
+									<StatusChip tone="neutral">
+										{$t(`spaces.nodeKinds.${space.node_kind}`)}
+									</StatusChip>
+									<StatusChip tone="neutral">
+										<Globe class="mr-1 inline h-3 w-3" aria-hidden={true} />
+										{regionLabelOf(space.region_code)}
+									</StatusChip>
+									{#if !space.inherit_acl}
+										<StatusChip tone="warning">
+											<Lock class="mr-1 inline h-3 w-3" aria-hidden={true} />
+											{$t('spaces.badges.aclIsolated')}
+										</StatusChip>
+									{/if}
+								</div>
+
+								<!-- Mounted Module Chips -->
+								<div class="flex flex-wrap items-center gap-1.5">
+									{#if mounts.length === 0}
+										<span class="text-caption text-fg-muted">{$t('spaces.home.noMountsHint')}</span>
+									{:else}
+										{#each mounts as mount (mount.id)}
+											{@const meta = getModuleMeta(mount.module_kind)}
+											{@const ModIcon = resolveSpaceIcon(meta.icon)}
+											{@const href = resolveMountHref(workspaceId, space, mount)}
+											<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by resolveMountHref -->
+											<a
+												{href}
+												class="relative z-10 inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-caption font-medium text-fg motion-safe:transition-colors hover:border-line-strong hover:bg-raised"
+											>
+												<ModIcon size={12} class="text-fg-muted" aria-hidden="true" />
+												<span>{$t(meta.titleKey)}</span>
+											</a>
+											<!-- eslint-enable svelte/no-navigation-without-resolve -->
+										{/each}
+									{/if}
+								</div>
+							</div>
+
+							<!-- Footer: Sub-space count + shadow metrics + last active -->
+							<div
+								class="flex items-center justify-between gap-2 border-t border-line pt-3 text-caption text-fg-muted"
+							>
+								<div class="flex flex-wrap items-center gap-2">
+									{#if childrenCount > 0}
+										<span>
+											{$t('spaces.home.childCount', { values: { count: childrenCount } })}
+										</span>
+									{/if}
+									{#if stats && stats.form_count > 0}
+										<span>{$t('overview.quickForms')} · {stats.form_count}</span>
+									{/if}
+									{#if stats && stats.urgent_issues > 0}
+										<span class="font-medium text-danger">
+											{$t('overview.workspaceUrgent', {
+												values: { count: stats.urgent_issues }
+											})}
+										</span>
+									{/if}
+									{#if stats && stats.open_alerts > 0}
+										<span class="font-medium text-danger">
+											{$t('overview.workspaceAlerts', { values: { count: stats.open_alerts } })}
+										</span>
+									{/if}
+								</div>
+								<span class="shrink-0">
+									{timeAgo(stats?.updated_at ?? space.updated_at, $t)}
+								</span>
+							</div>
+						</article>
+					{/each}
 				</div>
 			{/if}
 		</section>
+
+		<!-- Bottom Row: Team & Agent Workload + Quick Admin Links -->
+		{#if overview.workload.length > 0 || isAdmin}
+			<div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+				<section class="rounded-card border border-line bg-raised p-5 lg:col-span-2">
+					<h2 class="mb-4 text-subhead font-semibold text-fg">{$t('overview.teamWorkload')}</h2>
+					<WorkloadList items={overview.workload} />
+				</section>
+
+				{#if isAdmin}
+					<section
+						class="space-y-3 rounded-card border border-line bg-raised p-5"
+						data-testid="workspace-home-admin"
+					>
+						<h2 class="text-subhead font-semibold text-fg">{$t('workspace.home.adminTitle')}</h2>
+						<div class="grid grid-cols-1 gap-2">
+							<a
+								href={resolve('/(app)/workspace/[workspaceId]/members', { workspaceId })}
+								class="flex items-center justify-between rounded-control border border-line px-3 py-2.5 text-meta font-medium text-fg hover:border-line-strong hover:bg-surface"
+							>
+								<span>{$t('overview.openMembers')}</span>
+								<span class="text-caption text-fg-muted">{kpi.human_members + kpi.bot_members}</span
+								>
+							</a>
+							<a
+								href={resolve('/(app)/workspace/[workspaceId]/settings/drafts', { workspaceId })}
+								class="flex items-center justify-between rounded-control border border-line px-3 py-2.5 text-meta font-medium text-fg hover:border-line-strong hover:bg-surface"
+							>
+								<span>{$t('overview.openDrafts')}</span>
+								{#if kpi.pending_drafts > 0}
+									<span
+										class="rounded-full bg-warning-soft px-2 py-0.5 text-caption font-semibold text-warning"
+									>
+										{kpi.pending_drafts}
+									</span>
+								{:else}
+									<span class="text-caption text-fg-muted">0</span>
+								{/if}
+							</a>
+							<a
+								href={resolve('/(app)/workspace/[workspaceId]/webhooks', { workspaceId })}
+								class="flex items-center justify-between rounded-control border border-line px-3 py-2.5 text-meta font-medium text-fg hover:border-line-strong hover:bg-surface"
+							>
+								<span>{$t('nav.webhook')}</span>
+							</a>
+							<a
+								href={resolve('/(app)/workspace/[workspaceId]/workflows', { workspaceId })}
+								class="flex items-center justify-between rounded-control border border-line px-3 py-2.5 text-meta font-medium text-fg hover:border-line-strong hover:bg-surface"
+							>
+								<span>{$t('shell.sections.workflows')}</span>
+							</a>
+						</div>
+					</section>
+				{/if}
+			</div>
+		{/if}
+
 		<FlowSharedBlockList {workspaceId} canManageTarget={isAdmin} />
 	{/if}
 </div>
+
+<PresetPickerModal
+	open={showPresetModal}
+	{workspaceId}
+	onclose={() => (showPresetModal = false)}
+	onapplied={async () => {
+		await load(workspaceId, false);
+	}}
+/>
+
+<SpaceDiyDrawer
+	open={showCreateDrawer}
+	mode="create"
+	{workspaceId}
+	spaces={allSpaces}
+	onclose={() => (showCreateDrawer = false)}
+	onsaved={async () => {
+		await load(workspaceId, false);
+	}}
+/>

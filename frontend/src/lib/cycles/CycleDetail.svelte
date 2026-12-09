@@ -6,6 +6,7 @@
 	import type { Sprint } from '#lib/api/sprints.js';
 	import type { WorkflowStateDef } from '#lib/api/workflows.js';
 	import type { WorkspaceMember } from '#lib/api/workspaces.js';
+	import { sprintProgressOf } from '#lib/sprints/issue-pages.js';
 	import Skeleton from '#lib/ui/skeleton/Skeleton.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import CycleBoard from './CycleBoard.svelte';
@@ -13,6 +14,7 @@
 	import CycleRetro from './CycleRetro.svelte';
 	import { statsFor, retroFor, readItems, type Stats, type Retro } from './page-api';
 	import { isOpen, type CycleItem } from './page-state';
+
 	let {
 		cycle,
 		sprints,
@@ -30,7 +32,8 @@
 		onchange: () => Promise<void>;
 		onselect: (id: string) => void;
 	} = $props();
-	let tab = $state('overview'),
+
+	let tab = $state('items'),
 		stats = $state<Stats | null>(null),
 		retro = $state<Retro | null>(null),
 		history = $state<CycleItem[] | null>(null);
@@ -38,7 +41,30 @@
 		historyError = $state(''),
 		reading = $state(false);
 	const abort = new AbortController();
-	const tabs = $derived(isOpen(cycle) ? ['overview', 'items'] : ['overview', 'items', 'retro']);
+	const tabs = $derived(isOpen(cycle) ? ['items', 'overview'] : ['items', 'overview', 'retro']);
+
+	const summary = $derived.by(() => {
+		if (stats) {
+			return {
+				done: stats.completed,
+				total: stats.completed + stats.remaining,
+				remaining: stats.remaining,
+				percent: Math.round(stats.completion_pct),
+				daysLeft: stats.days_left,
+				health: stats.health
+			};
+		}
+		const fallback = sprintProgressOf(cycle);
+		return {
+			done: fallback.done,
+			total: fallback.total,
+			remaining: Math.max(0, fallback.total - fallback.done),
+			percent: Math.round(fallback.percent),
+			daysLeft: null as number | null,
+			health: null as Stats['health'] | null
+		};
+	});
+
 	async function overview() {
 		statsError = '';
 		try {
@@ -70,12 +96,62 @@
 	}
 	onMount(() => {
 		void overview();
+		if (!isOpen(cycle)) void closedHistory();
 	});
 	onDestroy(() => abort.abort());
 	async function changed() {
 		await Promise.all([onchange(), abort.signal.aborted ? Promise.resolve() : overview()]);
 	}
 </script>
+
+<div
+	class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-line bg-surface px-4 py-2.5 text-meta"
+	data-testid="cycle-summary-strip"
+>
+	<div class="flex min-w-[12rem] flex-1 items-center gap-3">
+		<div
+			class="h-1.5 w-full max-w-[14rem] overflow-hidden rounded-full bg-raised"
+			role="progressbar"
+			aria-valuenow={summary.percent}
+			aria-valuemin={0}
+			aria-valuemax={100}
+			aria-label={$t('cycles.progressLabel', {
+				values: { done: summary.done, total: summary.total }
+			})}
+		>
+			<div
+				class="h-full rounded-full bg-primary transition-[width]"
+				style={`width: ${Math.min(100, Math.max(0, summary.percent))}%`}
+			></div>
+		</div>
+		<span class="shrink-0 font-medium text-fg tabular-nums">
+			{$t('uxWork.cycles.summaryProgress', {
+				values: { done: summary.done, total: summary.total, percent: summary.percent }
+			})}
+		</span>
+	</div>
+	<div class="flex flex-wrap items-center gap-2 text-fg-muted">
+		{#if summary.health}
+			<span
+				class="rounded-control px-2 py-0.5 font-medium text-fg"
+				class:bg-success-soft={summary.health === 'on_track'}
+				class:bg-warning-soft={summary.health === 'at_risk'}
+				class:bg-danger-soft={summary.health === 'off_track'}
+			>
+				{$t('cyclePage.' + summary.health)}
+			</span>
+		{/if}
+		<span class="tabular-nums">
+			{$t('uxWork.cycles.summaryRemaining', { values: { remaining: summary.remaining } })}
+		</span>
+		{#if summary.daysLeft !== null && isOpen(cycle)}
+			<span aria-hidden="true">·</span>
+			<span class="tabular-nums">
+				{$t('uxWork.cycles.summaryDaysLeft', { values: { days: summary.daysLeft } })}
+			</span>
+		{/if}
+	</div>
+</div>
 
 <nav class="mb-4 flex gap-4 border-b border-line" aria-label={$t('cyclePage.sections')}>
 	{#each tabs as value (value)}<button

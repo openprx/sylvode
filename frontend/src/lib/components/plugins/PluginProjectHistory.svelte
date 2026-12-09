@@ -106,9 +106,9 @@
 	}
 </script>
 
-<div class="space-y-3">
-	<details class="rounded-card border border-line bg-raised p-4">
-		<summary class="cursor-pointer text-body font-semibold">{$t('plugins.bindingHistory')}</summary>
+<div class="history-stack">
+	<details class="history-card">
+		<summary class="history-summary">{$t('plugins.bindingHistory')}</summary>
 		{#if history === undefined}
 			<p class="mt-3 text-support">{$t('plugins.historyUnavailable')}</p>
 		{:else if !history.length}
@@ -169,10 +169,8 @@
 		{/if}
 	</details>
 
-	<details class="rounded-card border border-line bg-raised p-4">
-		<summary class="cursor-pointer text-body font-semibold"
-			>{$t('plugins.invocationHistory')}</summary
-		>
+	<details class="history-card">
+		<summary class="history-summary">{$t('plugins.invocationHistory')}</summary>
 		<div class="mt-3 flex flex-wrap items-center gap-2">
 			<Button variant="secondary" size="sm" {loading} onclick={refresh}
 				>{$t('plugins.historyRefresh')}</Button
@@ -228,3 +226,24 @@
 		{/if}
 	</details>
 </div>
+
+<style>
+	.history-stack {
+		display: flex;
+		flex-direction: column;
+		gap: var(--rf-space-4);
+	}
+	.history-card {
+		padding: var(--rf-space-5) var(--rf-space-6);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-radius: var(--rf-radius-card);
+		background: var(--rf-surface-white);
+	}
+	.history-summary {
+		cursor: pointer;
+		font-size: var(--rf-size-body);
+		line-height: var(--rf-leading-body-tight);
+		font-weight: var(--rf-weight-semibold);
+		color: var(--rf-text);
+	}
+</style>

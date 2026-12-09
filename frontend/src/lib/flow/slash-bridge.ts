@@ -36,6 +36,7 @@ import { formsApi, type FormField, type FormRecord, type UniversalForm } from '#
 import { flowErrorFromResult } from './command-service';
 import { flowErrorI18nKey } from './errors';
 import { workspacesApi } from '#lib/api/workspaces.js';
+import { projectsApi } from '#lib/api/projects.js';
 import { listWorkspaceProjects } from './package-export';
 import type { FlowError } from './types';
 
@@ -795,7 +796,10 @@ export async function loadEmbedContent(
 		])
 	);
 	const fields = Object.entries(record.data.values ?? {})
-		.map(([key, value]) => ({ label: labels.get(key) ?? key, value: displayFormValue(value) }))
+		.map(([key, value]) => ({
+			label: labels.get(key) ?? key,
+			value: displayFormValue(value)
+		}))
 		.filter((field) => field.value.length > 0);
 	return {
 		kind: 'record',
@@ -814,15 +818,39 @@ export interface PickerProject {
 }
 
 export interface FormsPickerReads {
-	listProjects(scopeId: string): Promise<PickerProject[]>;
+	listProjects(scopeId: string, workspaceId?: string | null): Promise<PickerProject[]>;
 	listForms(projectId: string): Promise<ApiResult<PaginatedData<UniversalForm>>>;
 	listRecords(formId: string): Promise<ApiResult<PaginatedData<FormRecord>>>;
 }
 
 export const FORMS_PICKER_READS: FormsPickerReads = {
-	listProjects: async () => {
+	listProjects: async (_scopeId, workspaceId) => {
+		const ws = workspaceId?.trim();
+		if (ws) {
+			const options: PickerProject[] = [];
+			const seen = new Set<string>();
+			for (let page = 1; page <= 20; page += 1) {
+				const result = await projectsApi.list(ws, { page, per_page: 100 });
+				if (result.code !== 0 || !result.data) {
+					throw new Error('projects_load_failed');
+				}
+				for (const project of result.data.items) {
+					if (seen.has(project.id)) continue;
+					seen.add(project.id);
+					options.push({
+						id: project.id,
+						label: project.key ? `${project.key} - ${project.name}` : project.name
+					});
+				}
+				const totalPages = Number.isFinite(result.data.total_pages) ? result.data.total_pages : 1;
+				if (page >= totalPages || result.data.items.length === 0) break;
+			}
+			return options;
+		}
 		const workspaces = await workspacesApi.list();
-		if (workspaces.code !== 0 || !workspaces.data) return [];
+		if (workspaces.code !== 0 || !workspaces.data) {
+			throw new Error('workspaces_load_failed');
+		}
 		const projects = await Promise.all(
 			workspaces.data.items.map(async (workspace) =>
 				(await listWorkspaceProjects(workspace.id)).map((project) => ({
@@ -869,7 +897,8 @@ export class FormsTargetPicker {
 	constructor(
 		private readonly scopeId: string,
 		private readonly reads: FormsPickerReads,
-		private readonly onChange: (snapshot: FormsPickerSnapshot) => void = () => {}
+		private readonly onChange: (snapshot: FormsPickerSnapshot) => void = () => {},
+		private readonly workspaceId: string | null = null
 	) {}
 
 	snapshot(): FormsPickerSnapshot {
@@ -896,7 +925,7 @@ export class FormsTargetPicker {
 		this.projectsState = 'loading';
 		this.emit();
 		try {
-			this.projects = await this.reads.listProjects(this.scopeId);
+			this.projects = await this.reads.listProjects(this.scopeId, this.workspaceId);
 			this.projectsState = 'ready';
 		} catch {
 			this.projectsState = 'failed';

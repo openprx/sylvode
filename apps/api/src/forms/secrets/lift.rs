@@ -143,6 +143,9 @@ impl SecretWrites {
         Ok(())
     }
 
+    /// Maximum secret fields a create request may defer to human URL entry.
+    const MAX_DEFERRED_SECRET_FIELDS: usize = 5;
+
     /// Drops the writes of fields the record's other values hide (`hidden_when`), like any hidden
     /// field's submitted value; checks the rest against the field's rules (step 6s).
     ///
@@ -150,10 +153,59 @@ impl SecretWrites {
     /// stored values on an update. Errors carry schema constants only, never the value, its length
     /// or the pattern.
     pub fn check(&mut self, schema: &Value, input: &Value, existing: Option<&Value>) -> Result<FieldErrors, ApiError> {
+        self.check_with_deferred(schema, input, existing, &[])
+    }
+
+    /// Like [`Self::check`], allowing a create request to explicitly defer up to
+    /// [`MAX_DEFERRED_SECRET_FIELDS`] required secret fields to human URL entry (MCP MRTR R3).
+    pub fn check_with_deferred(
+        &mut self,
+        schema: &Value,
+        input: &Value,
+        existing: Option<&Value>,
+        deferred_secret_fields: &[String],
+    ) -> Result<FieldErrors, ApiError> {
         let plan = write_plan(schema).map_err(ApiError::BadRequest)?;
         let empty = Map::new();
         let input = input.as_object().unwrap_or(&empty);
         let creating = existing.is_none();
+        let mut deferred: Vec<&str> = Vec::new();
+        if !deferred_secret_fields.is_empty() {
+            if !creating {
+                return Err(ApiError::BadRequest(
+                    "deferred_secret_fields is only valid when creating a record".to_owned(),
+                ));
+            }
+            for key in deferred_secret_fields {
+                if key.is_empty() || key.len() > 64 {
+                    return Err(ApiError::BadRequest(
+                        "deferred_secret_fields entries must be 1 to 64 characters".to_owned(),
+                    ));
+                }
+                if !deferred.iter().any(|known| *known == key) {
+                    deferred.push(key.as_str());
+                }
+            }
+            if deferred.len() > Self::MAX_DEFERRED_SECRET_FIELDS {
+                return Err(ApiError::BadRequest(format!(
+                    "deferred_secret_fields may list at most {} fields",
+                    Self::MAX_DEFERRED_SECRET_FIELDS
+                )));
+            }
+            for &key in &deferred {
+                let is_secret = plan.field(key).is_some_and(|field| field.ty.side_stored());
+                if !is_secret {
+                    return Err(ApiError::BadRequest(format!(
+                        "deferred_secret_fields entry '{key}' is not a secret field of this form"
+                    )));
+                }
+                if self.items.iter().any(|write| write.key == key) {
+                    return Err(ApiError::BadRequest(format!(
+                        "secret field '{key}' cannot be both supplied in values and listed in deferred_secret_fields"
+                    )));
+                }
+            }
+        }
         let mut errors = FieldErrors::default();
         self.items.retain(|write| {
             plan.field(&write.key)
@@ -166,7 +218,7 @@ impl SecretWrites {
             let hidden = field_hidden_by_condition(&field.field, input, existing);
             match write.map(|write| &write.op) {
                 None => {
-                    if creating && field.field.required && !hidden {
+                    if creating && field.field.required && !hidden && !deferred.contains(&key) {
                         errors.push(FieldError::new(key, field_id, Stage::Validate, "required"));
                     }
                 }
@@ -270,4 +322,55 @@ pub fn ensure_rows_importable<'a>(schema: &Value, rows: impl IntoIterator<Item =
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod deferred_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn secret_schema() -> Value {
+        json!({
+            "version": "sv.form.schema.v2",
+            "fields": [
+                {"field_id": "fld_item_name", "key": "item_name", "type": "text", "required": true},
+                {"field_id": "fld_api_secret", "key": "api_secret", "type": "secret", "required": true}
+            ]
+        })
+    }
+
+    #[test]
+    fn required_secret_can_be_deferred_on_create() {
+        let schema = secret_schema();
+        let mut values = json!({"item_name": "demo"});
+        let mut writes = lift(&schema, &mut values).expect("lift");
+
+        let without_defer = writes.check(&schema, &values, None).expect("check");
+        assert!(!without_defer.is_empty());
+
+        let with_defer = writes
+            .check_with_deferred(&schema, &values, None, &["api_secret".to_owned()])
+            .expect("check_with_deferred");
+        assert!(with_defer.is_empty());
+    }
+
+    #[test]
+    fn deferred_secret_validation_rejects_non_secret_and_conflicts() {
+        let schema = secret_schema();
+        let mut values = json!({"item_name": "demo"});
+        let mut writes = lift(&schema, &mut values).expect("lift");
+        assert!(
+            writes
+                .check_with_deferred(&schema, &values, None, &["item_name".to_owned()])
+                .is_err()
+        );
+
+        let mut both = json!({"item_name": "demo", "api_secret": "shh"});
+        let mut writes_both = lift(&schema, &mut both).expect("lift");
+        assert!(
+            writes_both
+                .check_with_deferred(&schema, &both, None, &["api_secret".to_owned()])
+                .is_err()
+        );
+    }
 }

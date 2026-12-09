@@ -94,6 +94,7 @@ pub const WITHHELD_TOOLS: &[&str] = &[
     "form_records.export",
     "form_records.import_preview",
     "form_records.import_commit",
+    "form_records.transition",
     "form_records.link",
     "form_records.relation_targets",
     "form_records.child_archive",
@@ -202,6 +203,20 @@ pub const WITHHELD_TOOLS: &[&str] = &[
     "flow.trash.list",
     "objects.purge",
     "flow.mentions.list",
+    "spaces.list",
+    "spaces.create",
+    "spaces.update",
+    "spaces.delete",
+    "spaces.apply_preset",
+    "mounts.create",
+    "mounts.update",
+    "mounts.delete",
+    "links.list",
+    "links.create",
+    "links.delete",
+    "assembly.propose",
+    "assembly.list",
+    "assembly.commit",
     "flow.home",
     "objects.command",
     // The task tools act for a bot, and the API refuses anything but the task's own bot.
@@ -296,11 +311,11 @@ mod tests {
     #[test]
     fn the_first_release_exposes_exactly_these_totals() {
         assert_eq!(SCOPED_TOOLS.len(), 15);
-        assert_eq!(WITHHELD_TOOLS.len(), 155);
+        assert_eq!(WITHHELD_TOOLS.len(), 170);
         // The main registry and four search mode entry
         // tools are fully covered; the two extra names are Flow-only.
-        assert_eq!(crate::tools::get_all_tool_definitions().len(), 164);
-        assert_eq!(SCOPED_TOOLS.len() + WITHHELD_TOOLS.len(), 164 + 4 + 2);
+        assert_eq!(crate::tools::get_all_tool_definitions().len(), 179);
+        assert_eq!(SCOPED_TOOLS.len() + WITHHELD_TOOLS.len(), 179 + 4 + 2);
     }
 
     /// The five task tools are closed to every connected application, whatever its scopes, and

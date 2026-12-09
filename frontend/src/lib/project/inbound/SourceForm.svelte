@@ -112,6 +112,7 @@
 
 	<TextField
 		label={$t('inbound.sources.name')}
+		placeholder={$t('uxP4.inbound.sourceNamePlaceholder')}
 		bind:value={draft.name}
 		helper={$t('inbound.sources.nameHelp')}
 		error={shown('name')}
@@ -163,6 +164,7 @@
 				<div class="mono">
 					<Textarea
 						label={$t('inbound.sources.allowlist')}
+						placeholder="203.0.113.0/24&#10;198.51.100.10"
 						bind:value={draft.allowlist}
 						rows={4}
 						helper={$t('inbound.sources.allowlistHelp')}
@@ -184,7 +186,6 @@
 				loading={busy}
 				loadingLabel={$t('inbound.sources.saving')}
 				disabled={idle}
-				disabledReason={idle ? $t('inbound.sources.noChanges') : undefined}
 			>
 				{$t('inbound.sources.save')}
 			</Button>

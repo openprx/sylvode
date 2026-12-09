@@ -59,3 +59,8 @@ export function approvalRequest(before: ApprovalForm, after: ApprovalForm): BotW
 export function gatesAnything(form: ApprovalForm): boolean {
 	return form.default || Object.values(form.projects).includes('require');
 }
+
+/** Whether the form differs from the last loaded state. */
+export function hasApprovalChanges(before: ApprovalForm, after: ApprovalForm): boolean {
+	return before.default !== after.default || approvalRequest(before, after).projects.length > 0;
+}

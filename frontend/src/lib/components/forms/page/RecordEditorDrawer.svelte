@@ -13,6 +13,7 @@
 	import { managedInput, rows, strings, transitionActorAllowed } from '#lib/forms/commerce.js';
 	import Button from '#lib/ui/button/Button.svelte';
 	import DialogFeedbackBar from '#lib/ui/dialog/DialogFeedbackBar.svelte';
+	import { focusTrap } from '#lib/ui/foundations/focus-trap.js';
 	import {
 		registerDialogFeedback,
 		type DialogFeedbackTone
@@ -69,6 +70,7 @@
 		attachmentSignedUrl,
 		createAttachmentForField,
 		createAttachmentFromLocalFile,
+		removePendingAttachmentFile,
 		removeAttachment,
 		startSignatureStroke,
 		moveSignatureStroke,
@@ -112,6 +114,12 @@
 		);
 	}
 
+	function formatFileSize(bytes: number): string {
+		if (bytes < 1024) return `${bytes} B`;
+		if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+		return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	}
+
 	function memberLabel(userId: string | null | undefined): string {
 		if (!userId) return '';
 		const member = s.workspaceMembers.find((item) => item.user_id === userId);
@@ -138,16 +146,14 @@
 
 		<section
 			bind:this={s.recordEditorPanel}
+			tabindex="-1"
+			use:focusTrap={{ active: true }}
 			class="relative z-10 flex h-full w-full max-w-3xl flex-col overflow-y-auto bg-overlay p-4 shadow-sheet"
 		>
 			<div class="mb-3 flex items-center justify-between gap-3">
-				<div>
-					<h3 id="record-editor-title" class="text-body font-semibold text-fg">
-						{s.editingRecordId ? $t('forms.editRecord') : $t('forms.newRecord')}
-					</h3>
-
-					<span class="text-meta text-fg-muted">{$t('forms.decimalHint')}</span>
-				</div>
+				<h3 id="record-editor-title" class="text-body font-semibold text-fg">
+					{s.editingRecordId ? $t('forms.editRecord') : $t('forms.newRecord')}
+				</h3>
 
 				<Button size="sm" variant="secondary" onclick={closeRecordEditorDrawer}>
 					<X class="mr-2 h-4 w-4" aria-hidden="true" />
@@ -167,12 +173,12 @@
 			{/if}
 			<div class="grid gap-3 md:grid-cols-2">
 				<label class="space-y-1 md:col-span-2">
-					<span class="text-support font-medium text-fg">{$t('forms.titleOverride')}</span>
+					<span class="text-support font-medium text-fg">{$t('forms.ux.recordTitleOptional')}</span>
 
 					<input
 						class="w-full rounded-control border border-input bg-field px-3 py-2 text-label text-fg"
 						bind:value={s.recordTitle}
-						placeholder={s.selectedForm.title_template}
+						placeholder={$t('forms.ux.recordTitleOptionalPlaceholder')}
 					/>
 				</label>
 
@@ -369,18 +375,19 @@
 										data-attachment-url-input={field.key}
 									/>
 
-									<Button
-										size="sm"
-										variant="secondary"
-										disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
-											!s.editingRecordId ||
-											!attachmentUrl(field)}
-										loading={s.attachmentSubmittingField === field.key}
-										onclick={() => createAttachmentForField(field)}
-									>
-										<FileUp class="mr-2 h-4 w-4" aria-hidden="true" />
-										{$t('forms.attachmentLink')}
-									</Button>
+									{#if s.editingRecordId}
+										<Button
+											size="sm"
+											variant="secondary"
+											disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
+												!attachmentUrl(field)}
+											loading={s.attachmentSubmittingField === field.key}
+											onclick={() => createAttachmentForField(field)}
+										>
+											<FileUp class="mr-2 h-4 w-4" aria-hidden="true" />
+											{$t('forms.attachmentLink')}
+										</Button>
+									{/if}
 								</div>
 
 								<div class="flex flex-wrap items-center gap-2">
@@ -393,9 +400,9 @@
 										<input
 											type="file"
 											class="sr-only"
+											multiple={field.attachment?.multiple === true}
 											accept={attachmentAcceptAttr(field)}
-											disabled={fieldReadOnlyByCondition(field, s.recordDraft) ||
-												!s.editingRecordId}
+											disabled={fieldReadOnlyByCondition(field, s.recordDraft)}
 											onchange={(event) => createAttachmentFromLocalFile(field, event)}
 											data-attachment-file-input={field.key}
 										/>
@@ -411,9 +418,41 @@
 								</div>
 
 								{#if !s.editingRecordId}
-									<p class="text-meta text-fg-muted">
-										{$t('forms.attachmentSaveRecordFirst')}
-									</p>
+									{@const queuedFiles = s.pendingAttachments[field.key] ?? []}
+									{#if queuedFiles.length > 0}
+										<div class="space-y-1.5" data-pending-attachments={field.key}>
+											{#each queuedFiles as queuedFile, fileIndex (`${queuedFile.name}:${queuedFile.size}:${fileIndex}`)}
+												<div
+													class="flex items-center gap-2 rounded-card border border-line bg-nav px-3 py-2 text-meta"
+													data-pending-attachment-item={queuedFile.name}
+												>
+													<FileText class="h-4 w-4 shrink-0 text-fg-muted" aria-hidden="true" />
+													<div class="min-w-0 flex-1">
+														<div class="truncate font-medium text-fg">{queuedFile.name}</div>
+														<div class="flex items-center gap-2 text-caption text-fg-muted">
+															<span>{formatFileSize(queuedFile.size)}</span>
+															<span class="rounded-control bg-surface px-1.5 py-0.5 text-fg-muted">
+																{$t('forms.ux.pendingUploadBadge')}
+															</span>
+														</div>
+													</div>
+													<button
+														type="button"
+														class="inline-flex h-7 w-7 items-center justify-center rounded-control text-fg-muted hover:bg-surface hover:text-danger"
+														aria-label={$t('forms.ux.removeQueuedFile')}
+														title={$t('forms.ux.removeQueuedFile')}
+														onclick={() => removePendingAttachmentFile(field.key, fileIndex)}
+													>
+														<X class="h-3.5 w-3.5" aria-hidden="true" />
+													</button>
+												</div>
+											{/each}
+										</div>
+									{:else}
+										<p class="text-meta text-fg-muted">
+											{$t('forms.ux.queuedAttachmentsHint')}
+										</p>
+									{/if}
 								{/if}
 
 								{#if attachmentPreviewUrl(field) && fieldType(field) === 'image'}

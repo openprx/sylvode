@@ -257,6 +257,8 @@ pub struct CreateRecordRequest {
     pub title: Option<String>,
     pub source: Option<Value>,
     pub idempotency_key: Option<String>,
+    #[serde(default)]
+    pub deferred_secret_fields: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

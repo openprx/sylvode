@@ -67,7 +67,20 @@
 	// Deliberately no default: a token works on exactly one surface, and silently picking one
 	// is how every token created here used to end up usable for the REST API only.
 	let tokenSurface = $state<BotTransportSurface | ''>('');
+	let showCustomSurfaces = $state(false);
 	let bots = $state<Bot[]>([]);
+
+	interface BotGoalPreset {
+		id: 'mcp' | 'cli' | 'rest';
+		surface: BotTransportSurface;
+		recommendedPermissions: BotPermission[];
+	}
+
+	const BOT_GOAL_PRESETS: readonly BotGoalPreset[] = [
+		{ id: 'mcp', surface: 'mcp_http', recommendedPermissions: ['read', 'write'] },
+		{ id: 'cli', surface: 'cli', recommendedPermissions: ['read', 'write'] },
+		{ id: 'rest', surface: 'rest', recommendedPermissions: ['read'] }
+	];
 	let createdToken = $state<CreateBotResponse | null>(null);
 	let showAccessDialog = $state(false);
 	let accessBot = $state<Bot | null>(null);
@@ -85,27 +98,27 @@
 		await Promise.all([loadMembers(), loadBots()]);
 	});
 
-	async function loadMembers() {
-		loading = true;
+	async function loadMembers(silent = false) {
+		if (!silent) loading = true;
 		const response = await membersApi.list(workspaceId);
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
 		} else if (response.data) {
 			members = response.data.items ?? [];
 		}
-		loading = false;
+		if (!silent) loading = false;
 	}
 
-	async function loadBots() {
-		botsLoading = true;
+	async function loadBots(silent = false) {
+		if (!silent) botsLoading = true;
 		const response = await botsApi.list(workspaceId);
 		if (response.code !== 0) {
 			toast.error(describeResult(response));
-			bots = [];
+			if (!silent) bots = [];
 		} else {
 			bots = response.data ?? [];
 		}
-		botsLoading = false;
+		if (!silent) botsLoading = false;
 	}
 
 	async function searchInternalUsers() {
@@ -124,6 +137,7 @@
 	}
 
 	async function addInternalUser(userId: string) {
+		if (addingUserId !== null) return;
 		addingUserId = userId;
 		const response = await membersApi.add(workspaceId, {
 			user_id: userId,
@@ -134,7 +148,7 @@
 			toast.error(describeResult(response));
 		} else {
 			toast.success(get(t)('members.addSuccess'));
-			await loadMembers();
+			await loadMembers(true);
 		}
 
 		addingUserId = null;
@@ -159,17 +173,24 @@
 			toast.error(describeResult(response));
 		} else {
 			toast.success(get(t)('members.removeSuccess'));
-			await loadMembers();
+			await loadMembers(true);
 		}
 		removingMemberId = null;
 	}
 
-	async function changeRole(member: WorkspaceMember, nextRole: WorkspaceMemberRole) {
+	async function changeRole(
+		member: WorkspaceMember,
+		nextRole: WorkspaceMemberRole,
+		selectEl: HTMLSelectElement
+	) {
 		if (member.role === nextRole || nextRole === 'owner') {
+			selectEl.value = member.role;
 			return;
 		}
 
-		const roleValues = { values: { email: member.email, role: nextRole } };
+		const roleValues = {
+			values: { email: member.email, role: get(t)(`roles.${nextRole}`) }
+		};
 		if (
 			!(await confirmAction({
 				tone: 'neutral',
@@ -178,6 +199,7 @@
 				confirmLabel: get(t)('members.changeRoleAction', roleValues)
 			}))
 		) {
+			selectEl.value = member.role;
 			return;
 		}
 
@@ -185,10 +207,13 @@
 		const response = await membersApi.updateRole(workspaceId, member.user_id, nextRole);
 
 		if (response.code !== 0) {
-			toast.error(get(t)('members.changeRoleFailed', { values: { message: response.message } }));
+			selectEl.value = member.role;
+			toast.error(
+				get(t)('members.changeRoleFailed', { values: { message: describeResult(response) } })
+			);
 		} else {
 			toast.success(get(t)('members.changeRoleSuccess'));
-			await loadMembers();
+			await loadMembers(true);
 		}
 		changingRoleMemberId = null;
 	}
@@ -197,7 +222,7 @@
 		if (!dateText) return '-';
 		const parsed = new Date(dateText);
 		if (Number.isNaN(parsed.getTime())) return '-';
-		return parsed.toLocaleString(get(locale) === 'en' ? 'en-US' : 'zh-CN', {
+		return parsed.toLocaleString($locale === 'en' ? 'en-US' : 'zh-CN', {
 			year: 'numeric',
 			month: '2-digit',
 			day: '2-digit',
@@ -211,9 +236,9 @@
 	}
 
 	function getBotRoleLabel(member: WorkspaceMember): string {
-		const botLabel = get(t)('admin.botBadge');
+		const botLabel = $t('admin.botBadge');
 		const key = agentTypeKey(member.agent_type);
-		return key ? `${botLabel} (${get(t)(key)})` : botLabel;
+		return key ? `${botLabel} (${$t(key)})` : botLabel;
 	}
 
 	const tokenErrors = new FieldErrors<'name' | 'surface'>();
@@ -224,7 +249,14 @@
 		tokenExpiresAt = '';
 		tokenPermissions = ['read'];
 		tokenSurface = '';
+		showCustomSurfaces = false;
 		showCreateTokenModal = true;
+	}
+
+	function pickGoalPreset(preset: BotGoalPreset) {
+		tokenSurface = preset.surface;
+		tokenPermissions = [...preset.recommendedPermissions];
+		tokenErrors.clear('surface');
 	}
 
 	function togglePermission(permission: BotPermission) {
@@ -244,6 +276,7 @@
 	}
 
 	async function createToken() {
+		if (creatingToken) return;
 		const built = createBotRequest({
 			name: tokenName,
 			permissions: tokenPermissions,
@@ -270,7 +303,7 @@
 			showCreateTokenModal = false;
 			showCreatedTokenModal = true;
 			toast.success(get(t)('members.createTokenSuccess'));
-			await loadBots();
+			await loadBots(true);
 		}
 
 		creatingToken = false;
@@ -305,7 +338,7 @@
 			toast.error(describeResult(response));
 		} else {
 			toast.success(get(t)('members.revokeSuccess'));
-			await loadBots();
+			await loadBots(true);
 		}
 		revokingBotId = null;
 	}
@@ -313,6 +346,52 @@
 	async function copyCreatedToken() {
 		if (!createdToken?.token) return;
 		if (await copyText(createdToken.token)) toast.success(get(t)('members.copyTokenSuccess'));
+		else toast.error(get(t)('members.copyTokenFailed'));
+	}
+
+	const setupSnippet = $derived.by((): { labelKey: string; code: string } | null => {
+		if (!createdToken) return null;
+		const origin =
+			typeof window !== 'undefined' && window.location?.origin
+				? window.location.origin
+				: 'https://your-sylvode.example';
+		const token = createdToken.token;
+		const surface = createdToken.transport_surface;
+		if (surface === 'mcp_http' || surface === 'mcp_sse' || surface === 'mcp_stdio') {
+			const mcpEndpoint = surface === 'mcp_sse' ? `${origin}/mcp/sse` : `${origin}/mcp`;
+			return {
+				labelKey: 'uxP4.botWizard.snippetMcpLabel',
+				code: JSON.stringify(
+					{
+						mcpServers: {
+							sylvode: {
+								url: mcpEndpoint,
+								headers: {
+									Authorization: `Bearer ${token}`
+								}
+							}
+						}
+					},
+					null,
+					2
+				)
+			};
+		}
+		if (surface === 'cli' || surface === 'cli_tools_call') {
+			return {
+				labelKey: 'uxP4.botWizard.snippetCliLabel',
+				code: `export SYLVODE_URL="${origin}"\nexport SYLVODE_TOKEN="${token}"\nsylvode whoami`
+			};
+		}
+		return {
+			labelKey: 'uxP4.botWizard.snippetRestLabel',
+			code: `curl -sS "${origin}/api/v1/workspaces/${workspaceId}/projects" \\\n  -H "Authorization: Bearer ${token}"`
+		};
+	});
+
+	async function copySetupSnippet() {
+		if (!setupSnippet) return;
+		if (await copyText(setupSnippet.code)) toast.success(get(t)('uxP4.botWizard.snippetCopied'));
 		else toast.error(get(t)('members.copyTokenFailed'));
 	}
 
@@ -333,17 +412,17 @@
 
 	/** A surface the server reports but this client does not know is shown verbatim. */
 	function getSurfaceLabel(surface: string): string {
-		return isBotTransportSurface(surface) ? get(t)(surfaceLabelKey(surface)) : surface;
+		return isBotTransportSurface(surface) ? $t(surfaceLabelKey(surface)) : surface;
 	}
 
 	function getSurfaceDescription(surface: string): string {
-		return isBotTransportSurface(surface) ? get(t)(surfaceDescriptionKey(surface)) : '';
+		return isBotTransportSurface(surface) ? $t(surfaceDescriptionKey(surface)) : '';
 	}
 
 	function getPermissionLabel(permission: string): string {
 		const normalized = permission.toLowerCase();
 		if (normalized === 'admin' || normalized === 'write' || normalized === 'read') {
-			return get(t)(`members.permission.${normalized}`);
+			return $t(`members.permission.${normalized}`);
 		}
 		return permission;
 	}
@@ -401,6 +480,7 @@
 					</thead>
 					<tbody class="divide-y divide-line bg-raised">
 						{#each members as member (member.user_id)}
+							{@const lock = memberLock(member.user_id)}
 							<tr>
 								<td class="px-4 py-3 text-support font-medium text-fg">
 									<div class="flex items-center gap-1.5">
@@ -410,7 +490,9 @@
 										<span>{directoryName(member, $t)}</span>
 									</div>
 								</td>
-								<td class="px-4 py-3 text-support text-fg-muted">{member.email || '-'}</td>
+								<td class="px-4 py-3 text-support text-fg-muted">
+									{isBotMember(member) ? $t('uxP4.members.botAccount') : member.email || '-'}
+								</td>
 								<td class="px-4 py-3 text-support text-fg-muted">
 									{#if isBotMember(member)}
 										<span
@@ -424,7 +506,7 @@
 											disabled={member.role === 'owner' || changingRoleMemberId === member.user_id}
 											onchange={(event) => {
 												const target = event.currentTarget as HTMLSelectElement;
-												changeRole(member, target.value as WorkspaceMemberRole);
+												void changeRole(member, target.value as WorkspaceMemberRole, target);
 											}}
 											class="rounded-control border border-input bg-field px-2 py-1 text-label text-fg disabled:cursor-not-allowed disabled:bg-surface"
 										>
@@ -439,10 +521,8 @@
 									<Button
 										variant="danger-quiet"
 										size="sm"
-										disabled={member.role === 'owner' || memberLock(member.user_id).disabled}
-										disabledReason={memberLock(member.user_id).reasonKey
-											? $t(memberLock(member.user_id).reasonKey ?? '')
-											: undefined}
+										disabled={member.role === 'owner' || lock.disabled}
+										title={lock.reasonKey ? $t(lock.reasonKey) : undefined}
 										loading={removingMemberId === member.user_id}
 										onclick={() => removeMember(member)}
 									>
@@ -516,6 +596,8 @@
 					</thead>
 					<tbody class="divide-y divide-line bg-raised">
 						{#each bots as bot (bot.id)}
+							{@const botLock = managedLock(parseManagedBy(bot.managed_by))}
+							{@const botLockTitle = botLock.reasonKey ? $t(botLock.reasonKey) : undefined}
 							<tr>
 								<td class="px-4 py-3 text-support font-medium text-fg">
 									<div>{bot.name}</div>
@@ -577,40 +659,37 @@
 								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(bot.last_used_at)}</td>
 								<td class="px-4 py-3 text-support text-fg-muted">{formatDate(bot.created_at)}</td>
 								<td class="px-4 py-3 text-right">
-									<Button
-										variant="secondary"
-										size="sm"
-										disabled={managedLock(parseManagedBy(bot.managed_by)).disabled}
-										disabledReason={managedLock(parseManagedBy(bot.managed_by)).reasonKey
-											? $t(managedLock(parseManagedBy(bot.managed_by)).reasonKey ?? '')
-											: undefined}
-										data-testid="bot-access-open"
-										onclick={() => openAccess(bot)}
-									>
-										{$t('botAccess.button')}
-									</Button>
-									<Button
-										variant="secondary"
-										size="sm"
-										disabled={!bot.is_active}
-										data-testid="write-approval-open"
-										onclick={() => openApproval(bot)}
-									>
-										{$t('writeApproval.button')}
-									</Button>
-									<Button
-										variant="danger-quiet"
-										size="sm"
-										disabled={!bot.is_active ||
-											managedLock(parseManagedBy(bot.managed_by)).disabled}
-										disabledReason={managedLock(parseManagedBy(bot.managed_by)).reasonKey
-											? $t(managedLock(parseManagedBy(bot.managed_by)).reasonKey ?? '')
-											: undefined}
-										loading={revokingBotId === bot.id}
-										onclick={() => revokeToken(bot)}
-									>
-										{$t('members.revoke')}
-									</Button>
+									<div class="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+										<Button
+											variant="secondary"
+											size="sm"
+											disabled={botLock.disabled}
+											title={botLockTitle}
+											data-testid="bot-access-open"
+											onclick={() => openAccess(bot)}
+										>
+											{$t('botAccess.button')}
+										</Button>
+										<Button
+											variant="secondary"
+											size="sm"
+											disabled={!bot.is_active}
+											data-testid="write-approval-open"
+											onclick={() => openApproval(bot)}
+										>
+											{$t('writeApproval.button')}
+										</Button>
+										<Button
+											variant="danger-quiet"
+											size="sm"
+											disabled={!bot.is_active || botLock.disabled}
+											title={botLockTitle}
+											loading={revokingBotId === bot.id}
+											onclick={() => revokeToken(bot)}
+										>
+											{$t('members.revoke')}
+										</Button>
+									</div>
 								</td>
 							</tr>
 						{/each}
@@ -680,7 +759,7 @@
 								loading={addingUserId === user.id}
 								onclick={() => addInternalUser(user.id)}
 							>
-								{$t('common.create')}
+								{$t('uxGuardrails.members.addAction')}
 							</Button>
 						{/if}
 					</div>
@@ -696,7 +775,7 @@
 	</div>
 </Modal>
 
-<Modal bind:open={showCreateTokenModal} title={$t('members.createToken')}>
+<Modal bind:open={showCreateTokenModal} title={$t('members.createToken')} maxWidthClass="max-w-2xl">
 	<form
 		novalidate
 		onsubmit={(event) => {
@@ -720,44 +799,88 @@
 				: 'tokenSurfaceHint'}
 		>
 			<legend class="mb-1 block text-support font-medium text-fg">
-				{$t('members.transportSurface')}
+				{$t('uxP4.botWizard.goalLegend')}
 				<span class="text-danger" aria-hidden="true">*</span>
 			</legend>
 			<p id="tokenSurfaceHint" class="mb-2 text-meta text-fg-muted">
-				{$t('members.transportSurfaceHint')}
+				{$t('uxP4.botWizard.goalHint')}
 			</p>
-			<div class="space-y-2">
-				{#each BOT_TRANSPORT_SURFACES as surface (surface)}
-					<label
-						class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-support {tokenSurface ===
-						surface
+			<div class="grid grid-cols-1 gap-2 sm:grid-cols-3" data-testid="bot-goal-cards">
+				{#each BOT_GOAL_PRESETS as preset (preset.id)}
+					{@const active = tokenSurface === preset.surface}
+					<button
+						type="button"
+						data-bot-goal={preset.id}
+						aria-pressed={active}
+						onclick={() => pickGoalPreset(preset)}
+						class="flex flex-col items-start gap-1 rounded-control border p-3 text-left transition-colors {active
 							? 'border-fg bg-surface'
-							: 'border-input bg-field'}"
+							: 'border-input bg-field hover:bg-surface'}"
 					>
-						<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check reports it; eslint cannot see that diagnostic -->
-						<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
-						<input
-							type="radio"
-							name="tokenSurface"
-							value={surface}
-							bind:group={tokenSurface}
-							required
-							onchange={() => tokenErrors.clear('surface')}
-							aria-invalid={tokenErrors.get('surface') && surface === BOT_TRANSPORT_SURFACES[0]
-								? 'true'
-								: undefined}
-							aria-describedby={`tokenSurface-${surface}-description`}
-							class="mt-0.5 h-4 w-4 border-input accent-primary"
-						/>
-						<span>
-							<span class="block font-medium text-fg">{$t(surfaceLabelKey(surface))}</span>
-							<span id={`tokenSurface-${surface}-description`} class="block text-meta text-fg-muted"
-								>{$t(surfaceDescriptionKey(surface))}</span
-							>
+						<div class="flex w-full items-center justify-between gap-2">
+							<span class="text-support font-semibold text-fg">
+								{$t(`uxP4.botWizard.goals.${preset.id}.title`)}
+							</span>
+							<span class="rounded-full bg-raised px-2 py-0.5 text-meta font-medium text-fg-muted">
+								{$t(`uxP4.botWizard.goals.${preset.id}.badge`)}
+							</span>
+						</div>
+						<span class="text-meta text-fg-muted">
+							{$t(`uxP4.botWizard.goals.${preset.id}.description`)}
 						</span>
-					</label>
+					</button>
 				{/each}
 			</div>
+
+			<div class="mt-3">
+				<button
+					type="button"
+					class="text-meta font-medium text-fg-muted underline underline-offset-2 hover:text-fg"
+					aria-expanded={showCustomSurfaces}
+					onclick={() => (showCustomSurfaces = !showCustomSurfaces)}
+				>
+					{$t('uxP4.botWizard.customToggle')}
+				</button>
+			</div>
+
+			{#if showCustomSurfaces}
+				<fieldset class="mt-2 space-y-2">
+					<legend class="mb-1 block text-support font-medium text-fg">
+						{$t('members.transportSurface')}
+					</legend>
+					{#each BOT_TRANSPORT_SURFACES as surface (surface)}
+						<label
+							class="flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2 text-support {tokenSurface ===
+							surface
+								? 'border-fg bg-surface'
+								: 'border-input bg-field'}"
+						>
+							<!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -- svelte-check reports it; eslint cannot see that diagnostic -->
+							<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
+							<input
+								type="radio"
+								name="tokenSurface"
+								value={surface}
+								bind:group={tokenSurface}
+								required
+								onchange={() => tokenErrors.clear('surface')}
+								aria-invalid={tokenErrors.get('surface') && surface === BOT_TRANSPORT_SURFACES[0]
+									? 'true'
+									: undefined}
+								aria-describedby={`tokenSurface-${surface}-description`}
+								class="mt-0.5 h-4 w-4 border-input accent-primary"
+							/>
+							<span>
+								<span class="block font-medium text-fg">{$t(surfaceLabelKey(surface))}</span>
+								<span
+									id={`tokenSurface-${surface}-description`}
+									class="block text-meta text-fg-muted">{$t(surfaceDescriptionKey(surface))}</span
+								>
+							</span>
+						</label>
+					{/each}
+				</fieldset>
+			{/if}
 			{#if tokenErrors.get('surface')}
 				<p id="tokenSurfaceError" class="mt-2 text-support text-danger">
 					{tokenErrors.get('surface')}
@@ -845,6 +968,27 @@
 					>{createdToken.token}</code
 				>
 			</div>
+
+			{#if setupSnippet}
+				<div
+					class="space-y-2 rounded-control border border-line bg-surface p-3"
+					data-testid="created-token-snippet"
+				>
+					<div class="flex items-center justify-between gap-2">
+						<div>
+							<p class="text-support font-medium text-fg">
+								{$t('uxP4.botWizard.snippetTitle')} · {$t(setupSnippet.labelKey)}
+							</p>
+							<p class="text-meta text-fg-muted">{$t('uxP4.botWizard.snippetHint')}</p>
+						</div>
+						<Button variant="secondary" size="sm" onclick={copySetupSnippet}>
+							{$t('uxP4.botWizard.copySnippet')}
+						</Button>
+					</div>
+					<pre
+						class="overflow-x-auto rounded-control border border-line bg-raised p-3 font-mono text-meta text-fg">{setupSnippet.code}</pre>
+				</div>
+			{/if}
 
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 				<div>

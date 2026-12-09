@@ -1900,7 +1900,12 @@ url = "http://127.0.0.1:9000/hook"
             ["--permission-mode", "bypassPermissions"]
         );
         assert!(cfg.runner.cli.claude.hooks && !cfg.runner.mcp.allow_write_call);
-        assert!(cfg.runner.cli.codex.headless_args.is_empty());
+        assert_eq!(
+            cfg.runner.cli.codex.headless_args,
+            ["--dangerously-bypass-approvals-and-sandbox"]
+        );
+        assert_eq!(cfg.runner.cli.opencode.launch_command, ["opencode", "--auto"]);
+        assert_eq!(cfg.runner.cli.opencode.headless_args, ["--auto"]);
         let codex = &cfg.runner.cli.codex;
         assert_eq!(
             codex.launch_command,
@@ -2075,7 +2080,7 @@ url = "http://127.0.0.1:9000/hook"
                 entry(&SESSION_OTHER_BOT.replace('-', ""), "claude", "x"),
                 "runner.tmux.sessions[0].bot",
             ),
-            (entry(SESSION_BOT, "bash", "x"), "runner.tmux.sessions[0].cli"),
+            (entry(SESSION_BOT, "Bad-CLI!", "x"), "runner.tmux.sessions[0].cli"),
             (entry(SESSION_BOT, "claude", "a:b"), "runner.tmux.sessions[0].name"),
             (entry(SESSION_BOT, "claude", "-x"), "runner.tmux.sessions[0].name"),
             (entry(SESSION_BOT, "claude", "a.b"), "runner.tmux.sessions[0].name"),
@@ -2450,13 +2455,57 @@ url = "http://127.0.0.1:9000/hook"
         assert_eq!(settings.process_names, ["codex", "node"]);
         assert!(config.runner.cli_settings("opencode").is_some());
         assert!(config.runner.cli_settings("agy").is_some());
+        for preset in [
+            "prx",
+            "gemini",
+            "grok",
+            "qwen",
+            "kimi",
+            "muse",
+            "vibe",
+            "mimo",
+            "kiro",
+            "trae",
+            "rovodev",
+            "openclaude",
+            "pi",
+        ] {
+            assert!(
+                config.runner.cli_settings(preset).is_some(),
+                "built-in preset {preset} must resolve"
+            );
+        }
         assert!(config.runner.cli_settings("unknown").is_none());
+        let with_custom = Config::from_toml(&format!(
+            "{golden_block}\n[runner.cli.gemini]\nenabled = true\n\
+             [runner.cli.mycli]\nenabled = true\nlaunch_command = [\"mycli\", \"--yolo\"]\n"
+        ))
+        .expect("loads preset and custom CLI");
+        let gemini = with_custom.runner.resolve_cli("gemini").expect("gemini");
+        assert!(gemini.enabled);
+        assert_eq!(
+            gemini.launch_command,
+            ["gemini", "--approval-mode", "yolo", "--sandbox=false"]
+        );
+        let mycli = with_custom.runner.resolve_cli("mycli").expect("mycli");
+        assert!(mycli.enabled);
+        assert_eq!(mycli.launch_command, ["mycli", "--yolo"]);
         assert_eq!(config.runner.push_settle_ms("codex"), 900);
+        assert_eq!(config.runner.push_settle_ms("prx"), 500);
         assert_eq!(config.runner.push_settle_ms("claude"), 300);
+        let prx_preset = crate::runner::config::extra_cli_preset("prx").expect("prx preset");
+        assert_eq!(prx_preset.binary, "prx");
+        assert_eq!(prx_preset.launch_command, ["prx", "chat"]);
+        assert_eq!(prx_preset.headless_args, ["chat"]);
+        assert_eq!(prx_preset.process_names, ["prx", "asciinema"]);
+        let prx_resolved = config.runner.resolve_cli("prx").expect("prx resolved");
+        assert_eq!(prx_resolved.launch_command, ["prx", "chat"]);
+        assert_eq!(prx_resolved.process_names, ["prx", "asciinema"]);
         // The global value wins when it is longer.
         let longer =
             Config::from_toml(&format!("{golden_block}\n[runner.tmux]\npush_settle_ms = 1500\n")).expect("loads");
         assert_eq!(longer.runner.push_settle_ms("codex"), 1500);
+        assert_eq!(longer.runner.push_settle_ms("prx"), 1500);
         assert_eq!(longer.runner.push_settle_ms("claude"), 1500);
         for (key, line) in [
             ("codex.launch_command", "launch_command = []"),

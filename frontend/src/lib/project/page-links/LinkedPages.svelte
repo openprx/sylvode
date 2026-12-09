@@ -2,8 +2,8 @@
 
 <script lang="ts">
 	import { t } from 'svelte-i18n';
-	import { resolve } from '$app/paths';
 	import FileText from '@lucide/svelte/icons/file-text';
+	import { flowObjectHref } from '#lib/flow/href.js';
 	import { pageLinksApi, type PageLink } from '#lib/api/page-links.js';
 	import { describeResult } from '#lib/i18n/describe.js';
 	import { toast } from '#lib/stores/toast.js';
@@ -150,11 +150,13 @@
 						{#if view.restricted}
 							<span class="truncate text-fg-muted">{titleOf(view)}</span>
 						{:else}
+							<!-- eslint-disable svelte/no-navigation-without-resolve -- flowObjectHref calls resolve(...) -->
 							<a
 								class="truncate font-medium text-fg underline"
-								href={resolve('/(app)/flow/[objectId]', { objectId: view.objectId })}
+								href={flowObjectHref(view.objectId, workspaceId)}
 								aria-label={$t('pageLinks.open') + ': ' + titleOf(view)}>{titleOf(view)}</a
 							>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
 						{/if}
 						{#if view.inTrash}
 							<span

@@ -1,9 +1,9 @@
 <svelte:options runes />
 
 <script lang="ts">
-	import { watchDrag } from '#lib/nav/watching.svelte.js';
 	import { t } from 'svelte-i18n';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Search from '@lucide/svelte/icons/search';
 	import { goto } from '$app/navigation';
 	import { isFlowCanvasRoute } from '#lib/flow/page-layout.js';
@@ -26,7 +26,6 @@
 
 	interface Props {
 		destination: Destination;
-		watchWorkspace?: string | null;
 		ctx: RouteContext;
 		url: RouteUrl;
 		/** SvelteKit route id of the current page (decides the Flow canvas default). */
@@ -47,7 +46,6 @@
 
 	let {
 		destination,
-		watchWorkspace,
 		ctx,
 		url,
 		routeId = null,
@@ -62,12 +60,8 @@
 	}: Props = $props();
 
 	const narrow = $derived(isNarrowWindow(windowWidth));
-	// Keep the source page mounted while the dragged item's Flow column is exposed.
-	const preview = $derived(watchDrag.item && !watchDrag.item.entry ? watchDrag.item.ws : null);
 	const collapsed = $derived(
-		!preview &&
-			!narrow &&
-			shell.isCollapsed(destination, { flowCanvas: isFlowCanvasRoute(routeId) })
+		!narrow && shell.isCollapsed(destination, { flowCanvas: isFlowCanvasRoute(routeId) })
 	);
 	const scope = $derived<ScopeKey>(shell.scope);
 	const label = $derived($t(DESTINATIONS[destination].labelKey));
@@ -89,12 +83,16 @@
 </script>
 
 {#if collapsed}
-	<div
-		class="placeholder"
-		data-shell="column"
-		data-destination={destination}
-		data-collapsed="true"
-	></div>
+	<div class="placeholder" data-shell="column" data-destination={destination} data-collapsed="true">
+		<div class="expand-edge">
+			<IconButton
+				icon={PanelLeftOpen}
+				label={$t('shell.column.expand')}
+				data-shell="expand-column"
+				onclick={() => shell.setCollapsed(destination, false)}
+			/>
+		</div>
+	</div>
 {:else}
 	<div
 		class="column"
@@ -121,7 +119,7 @@
 		</div>
 		<button type="button" class="search" data-shell="search" onclick={() => onsearch?.()}>
 			<Search size={16} aria-hidden="true" />
-			<span class="placeholder-text">{$t('shell.column.search')}</span>
+			<span class="placeholder-text">{$t('uxP4.shell.search')}</span>
 			<kbd>{hint}</kbd>
 		</button>
 		<nav
@@ -130,21 +128,12 @@
 			data-shell-list
 			use:roving={{ selector: '[data-nav-row]', orientation: 'vertical', loop: false }}
 		>
-			{#if preview}
-				<FlowColumn
-					scope={preview}
-					watchWorkspace={preview}
-					{url}
-					{viewer}
-					{data}
-					onfollow={follow}
-				/>
-			{:else if destination === 'home'}
+			{#if destination === 'home'}
 				<HomeColumn {shell} {url} unread={viewer.unread} flow={viewer.flow} onfollow={follow} />
 			{:else if destination === 'projects'}
-				<ProjectsColumn {shell} {scope} {url} {ctx} {viewer} {data} {onpin} onfollow={follow} />
+				<ProjectsColumn {shell} {scope} {url} {ctx} {data} {onpin} onfollow={follow} />
 			{:else if destination === 'flow'}
-				<FlowColumn {watchWorkspace} {scope} {url} {viewer} {data} onfollow={follow} />
+				<FlowColumn {scope} {url} {viewer} {data} onfollow={follow} />
 			{:else}
 				<GovernanceColumn {url} instanceAdmin={viewer.instanceAdmin} onfollow={follow} />
 			{/if}
@@ -154,8 +143,22 @@
 
 <style>
 	.placeholder {
+		position: relative;
 		width: 0;
 		flex: none;
+	}
+	.expand-edge {
+		position: absolute;
+		inset-block-start: var(--rf-space-6);
+		inset-inline-start: 0;
+		z-index: var(--rf-z-sticky, 20);
+		display: inline-flex;
+		align-items: center;
+		background: var(--rf-nav);
+		border: var(--rf-border-width) solid var(--rf-line);
+		border-inline-start: 0;
+		border-start-end-radius: var(--rf-radius-sm);
+		border-end-end-radius: var(--rf-radius-sm);
 	}
 	.column {
 		display: flex;

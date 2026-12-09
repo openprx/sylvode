@@ -1,0 +1,263 @@
+{
+	"uxP4": {
+		"shell": {
+			"search": "搜索或跳转…",
+			"searchButton": "打开命令面板"
+		},
+		"settings": {
+			"backToHome": "返回首页",
+			"backToWorkspace": "返回工作区",
+			"backToProject": "返回项目",
+			"switchWorkspace": "切换工作区",
+			"personalScope": "个人",
+			"workspaceAdminOnly": "仅工作区管理员可管理工作区设置",
+			"subgroups": {
+				"general": "常规与概览",
+				"membersAccess": "成员与访问",
+				"automation": "自动化与集成",
+				"structure": "结构与文档"
+			}
+		},
+		"overview": {
+			"welcomeUser": "欢迎回来，{name}",
+			"workspaceMembers": "{humans} 人 · {bots} 机器人",
+			"kpiTeamBotsSub": "{humans} 人 · {bots} 机器人",
+			"kpiFormsRecordsSub": "{forms} 表 · 7日 +{recent}"
+		},
+		"workspaceSettings": {
+			"slugLabel": "工作区标识",
+			"descriptionPlaceholder": "介绍此工作区的业务目标或团队分工…"
+		},
+		"members": {
+			"botAccount": "机器人账号"
+		},
+		"webhooks": {
+			"secretPlaceholder": "留空则自动生成或沿用现有密钥"
+		},
+		"palette": {
+			"globalSearch": "全局搜索"
+		},
+		"projectSettings": {
+			"navGeneral": "常规设置",
+			"navExecution": "AI 执行器与自动化",
+			"groupGeneral": "基础信息",
+			"pageTitle": "Sylvode - 项目常规设置",
+			"title": "项目常规设置",
+			"description": "管理项目基本信息、默认工作流、工作区标签以及项目删除操作。",
+			"thing": "项目常规设置",
+			"basicTitle": "基本信息",
+			"basicDescription": "项目名称和说明会展示在项目列表与导航栏中。",
+			"nameLabel": "项目名称",
+			"nameRequired": "请输入项目名称",
+			"keyLabel": "项目标识 (Key)",
+			"keyHelper": "用于工作项编号（如 {key}-1），创建后不可更改。",
+			"copyKey": "复制标识",
+			"keyCopied": "项目标识已复制",
+			"descriptionLabel": "项目说明",
+			"descriptionPlaceholder": "简要说明项目目标或范围…",
+			"saveBasic": "保存更改",
+			"saving": "保存中…",
+			"saved": "项目设置已保存",
+			"noChanges": "当前没有未保存的更改",
+			"workflowTitle": "工作流",
+			"workflowDescription": "为本项目指定专属工作流，或继续继承工作区默认工作流。",
+			"workflowLabel": "项目工作流",
+			"workflowInherit": "继承工作区默认工作流",
+			"workflowCurrentSource": "当前生效：{name}（来源：{source}）",
+			"workflowSourceProject": "项目指定",
+			"workflowSourceWorkspace": "工作区默认",
+			"workflowSourceSystem": "系统默认",
+			"systemDefaultName": "系统默认工作流",
+			"colorNames": {
+				"blue": "蓝色",
+				"green": "绿色",
+				"amber": "琥珀色",
+				"red": "红色",
+				"purple": "紫色",
+				"cyan": "青色"
+			},
+			"saveWorkflow": "应用工作流",
+			"workflowSaved": "项目工作流已更新",
+			"labelsTitle": "项目标签",
+			"labelsDescription": "工作区内的所有项目共享标签库，在此可直接新增或移除标签。",
+			"labelNamePlaceholder": "输入新标签名称…",
+			"labelColorLabel": "选择标签颜色",
+			"addLabel": "添加标签",
+			"labelCreated": "标签已创建",
+			"labelDeleted": "标签已删除",
+			"labelEmpty": "暂无标签，可在上方快速创建。",
+			"labelDeleteTitle": "删除标签「{name}」？",
+			"labelDeleteBody": "该标签将从工作区及已关联的工作项中移除，此操作无法撤销。",
+			"labelDeleteConfirm": "删除标签",
+			"dangerTitle": "危险操作区",
+			"dangerDescription": "删除项目后，该项目下的所有工作项、表单、站点与配置都将被永久清除且无法恢复。",
+			"deleteProject": "删除项目",
+			"deleteDialogTitle": "永久删除项目「{name}」？",
+			"deleteDialogBody": "此操作不可撤销。请输入项目名称「{name}」以确认删除。",
+			"deleteConfirmLabel": "输入项目名称确认",
+			"deleteConfirmMismatch": "请输入完整的项目名称以继续",
+			"deleteAction": "永久删除项目",
+			"deleting": "删除中…",
+			"deleteSuccess": "项目已删除"
+		},
+		"approvals": {
+			"title": "工作区审批中心",
+			"description": "集中审批机器人写操作、表单与布局变更、站点页面及插件上传等所有待审批请求。",
+			"categoryLabel": "按审批类型筛选",
+			"categories": {
+				"all": "全部",
+				"bot_write": "机器人写操作",
+				"form_layout": "表单与布局",
+				"site_page": "站点页面",
+				"package_upload": "插件上传"
+			},
+			"emptyTitle": "暂无待审批项",
+			"emptyBody": "当前没有需要处理的审批请求。",
+			"emptyStatusTitle": "暂无审批记录",
+			"emptyStatusBody": "当前状态下暂无审批记录。",
+			"emptyFiltered": "当前筛选条件下暂无审批记录。"
+		},
+		"connections": {
+			"allBots": "全部机器人",
+			"botSelectPlaceholder": "选择机器人…",
+			"toolPlaceholder": "输入工具名或从常用项中选择…",
+			"actionSummary": {
+				"issuesRead": "查看工作项",
+				"issuesWrite": "更新或创建工作项",
+				"formsRead": "查询表单或记录",
+				"formsWrite": "写入表单或记录",
+				"flowRead": "读取 Flow 文档",
+				"flowWrite": "编辑 Flow 文档",
+				"sitesRead": "读取站点配置",
+				"sitesWrite": "更新站点配置",
+				"draftsAction": "提交或处理审批草稿",
+				"projectsRead": "读取项目信息",
+				"projectsWrite": "变更项目配置",
+				"fallbackGet": "读取接口数据",
+				"fallbackPost": "创建资源或触发动作",
+				"fallbackPut": "更新资源配置",
+				"fallbackPatch": "局部更新资源",
+				"fallbackDelete": "删除资源"
+			}
+		},
+		"botWizard": {
+			"goalLegend": "选择接入方式",
+			"goalHint": "选择此令牌的主要用途，系统将自动匹配对应的通信协议。",
+			"goals": {
+				"mcp": {
+					"title": "连接 AI 助手 (MCP)",
+					"description": "适用于 Claude、Cursor、PRX 等支持 MCP 协议的智能体（Streamable HTTP）。",
+					"badge": "推荐"
+				},
+				"cli": {
+					"title": "命令行工具 (CLI)",
+					"description": "适用于终端执行 sylvode CLI 命令与 CI/CD 流水线自动化。",
+					"badge": "CLI"
+				},
+				"rest": {
+					"title": "脚本调用 (REST API)",
+					"description": "适用于自定义脚本、后端服务或 Webhook 直接调用 HTTP API。",
+					"badge": "API"
+				}
+			},
+			"customToggle": "自定义接入方式（高级协议选择）",
+			"snippetTitle": "快速接入配置",
+			"snippetHint": "已自动填入本次生成的令牌，可直接复制使用。",
+			"copySnippet": "复制配置",
+			"snippetCopied": "接入配置已复制",
+			"snippetMcpLabel": "mcp.json 配置示例",
+			"snippetCliLabel": "CLI 环境变量与测试命令",
+			"snippetRestLabel": "curl 调用示例"
+		},
+		"navEditor": {
+			"iconLabel": "图标",
+			"iconNone": "默认",
+			"labelPrimary": "显示名称",
+			"labelPlaceholder": "留空则使用目标默认名称",
+			"flowSearchPlaceholder": "输入关键词搜索 Flow 页面…",
+			"addOtherLocale": "添加其他语言翻译",
+			"otherLocaleEn": "英文名称 (English)",
+			"otherLocaleZh": "中文名称 (中文)",
+			"sectionName": "分组名称",
+			"removeSectionNotEmpty": "请先移除或移出该分组内的所有导航项",
+			"unsavedTitle": "放弃未保存的导航更改？",
+			"unsavedBody": "你对侧边栏导航所做的修改尚未保存，离开页面将丢失这些更改。",
+			"unsavedConfirm": "放弃更改"
+		},
+		"sites": {
+			"previewDraft": "预览草稿站点",
+			"previewOpen": "访问站点",
+			"advancedDeploy": "高级：自定义域名与嵌入",
+			"selectAllSafe": "全选安全字段",
+			"clearFields": "清空已选"
+		},
+		"inbound": {
+			"insertVarsLabel": "点击插入告警变量：",
+			"sampleFormMode": "可视化表单",
+			"editRawJson": "编辑原始 JSON",
+			"backToForm": "返回可视化表单",
+			"sampleKind": "事件类型 (kind)",
+			"sampleSeverity": "告警级别",
+			"sampleTitle": "事件标题",
+			"sampleDefaultTitle": "示例告警事件",
+			"sampleFormHint": "表单内容会实时生成标准告警 JSON 信封，无需手写格式。",
+			"ruleNamePlaceholder": "例如：生产环境高危告警",
+			"instructionsPlaceholder": "描述机器人收到告警后应如何排查、响应和回复…",
+			"sourceNamePlaceholder": "例如：生产集群 PRX-WAF"
+		},
+		"inbox": {
+			"filters": {
+				"label": "通知筛选",
+				"all": "全部",
+				"unread": "未读",
+				"mentions": "提及",
+				"approvals": "审批"
+			},
+			"emptyFilter": "当前分类下暂无通知。",
+			"clickHint": "点击卡片可直接前往对应页面",
+			"opening": "正在跳转…",
+			"openTarget": "查看详情",
+			"deleteTitle": "删除这条通知？",
+			"deleteBody": "删除后将无法恢复该通知记录。",
+			"deleteConfirm": "删除通知"
+		},
+		"personalSettings": {
+			"appearanceTitle": "外观与语言",
+			"appearanceDescription": "主题与界面语言切换后立即生效，无需额外保存。",
+			"instantApply": "即时生效",
+			"profileDescription": "修改你的显示名称、联系邮箱与头像地址。",
+			"avatarPreview": "头像预览",
+			"loadFailedTitle": "无法加载个人资料",
+			"thing": "个人设置"
+		},
+		"auditReport": {
+			"periodLabel": "审计周期",
+			"reviewedProposals": "已完成回顾",
+			"avgRating": "平均评分",
+			"noData": "暂无统计数据",
+			"ratingShare": "{count} 项 ({pct}%)",
+			"aiMetrics": {
+				"totalAiVotes": "AI 参与投票",
+				"aiProposalCount": "AI 发起提案",
+				"humanVotes": "人类投票",
+				"aiParticipationRate": "AI 参与率",
+				"fallbackMetric": "指标"
+			},
+			"domainPassed": "通过 {approved} / {total}",
+			"domainPassRate": "通过率 {rate}%",
+			"domains": {
+				"architecture": "架构设计",
+				"security": "安全合规",
+				"product": "产品体验",
+				"engineering": "工程研发",
+				"operations": "运维保障",
+				"governance": "治理流程",
+				"performance": "性能优化",
+				"data": "数据治理",
+				"general": "通用领域"
+			},
+			"insightsEmpty": "本次审计周期未生成关键洞察。",
+			"technicalDetails": "技术详情（原始 JSON）"
+		}
+	}
+}

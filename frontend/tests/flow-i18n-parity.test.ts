@@ -40,6 +40,7 @@ type Locale = (typeof LOCALES)[number];
  * `satisfies readonly SyncState[]` so deleting a state from the union breaks compilation here
  * rather than silently shrinking what this gate checks. */
 const SYNC_STATES = [
+	'synced',
 	'local',
 	'saving',
 	'saved',
@@ -101,7 +102,14 @@ function flowLocaleModules(locale: Locale, dir = join(ROOT, 'src/lib/flow')): st
 }
 
 function loadLocale(locale: Locale): Map<string, string> {
-	const files = [join(ROOT, 'src/lib/i18n', `${locale}.json`), ...flowLocaleModules(locale)];
+	const files = [
+		join(ROOT, 'src/lib/i18n', `${locale}.json`),
+		join(ROOT, 'src/lib/i18n', `ux-guardrails.${locale}.json`),
+		join(ROOT, 'src/lib/i18n', `ux-plugins-nav.${locale}.json`),
+		join(ROOT, 'src/lib/i18n', `ux-work-surfaces.${locale}.json`),
+		join(ROOT, 'src/lib/i18n', `ux-p4-settings.${locale}.json`),
+		...flowLocaleModules(locale)
+	];
 	const flat = new Map<string, string>();
 	const walk = (node: Json, prefix: string): void => {
 		if (typeof node !== 'object' || node === null) {

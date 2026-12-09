@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import { Plus } from '@lucide/svelte';
 	import { proposalsApi, type Proposal } from '#lib/api/proposals.js';
 	import {
 		impactReviewsApi,
@@ -16,6 +17,14 @@
 	import { toast } from '#lib/stores/toast.js';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
 	import { isMissingResult } from '#lib/utils/api-helpers.js';
+
+	type GoalStatus = 'achieved' | 'partial' | 'in_progress' | 'not_achieved';
+	interface GoalRow {
+		id: string;
+		goal: string;
+		status: GoalStatus;
+		note: string;
+	}
 
 	const proposalId = $derived(page.params.id || '');
 
@@ -29,8 +38,10 @@
 	let impactStatus = $state<ReviewStatus>('collecting');
 	let impactAchievements = $state('');
 	let impactLessons = $state('');
+	let goalRows = $state<GoalRow[]>([]);
 	let impactGoalAchievementsText = $state('[]');
 	let impactSaving = $state(false);
+	let goalSeq = 0;
 
 	const pageTitle = $derived.by(() => {
 		if (proposal?.title?.trim()) {
@@ -57,7 +68,6 @@
 		if (proposalRes.code !== 0 || !proposalRes.data) {
 			loadFailureMessage = proposalRes.message || get(t)('governance.notFound');
 			loadFailure = isMissingResult(proposalRes) ? 'missing' : 'failed';
-			// A missing proposal is announced in the tip slot; a failed request by the block's own alert.
 			if (loadFailure === 'missing') toast.error(loadFailureMessage);
 			loading = false;
 			return;
@@ -68,11 +78,78 @@
 		loading = false;
 	}
 
+	function parseGoalRows(raw: unknown): GoalRow[] {
+		if (!Array.isArray(raw)) return [];
+		return raw.map((entry) => {
+			goalSeq += 1;
+			if (typeof entry === 'string') {
+				return { id: `goal-${goalSeq}`, goal: entry, status: 'in_progress', note: '' };
+			}
+			const obj = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+			const goal = String(obj.goal ?? obj.title ?? obj.name ?? '');
+			const rawStatus = String(obj.status ?? '');
+			let status: GoalStatus = 'in_progress';
+			if (
+				rawStatus === 'achieved' ||
+				rawStatus === 'partial' ||
+				rawStatus === 'in_progress' ||
+				rawStatus === 'not_achieved'
+			) {
+				status = rawStatus;
+			} else if (typeof obj.achieved === 'boolean') {
+				status = obj.achieved ? 'achieved' : 'not_achieved';
+			}
+			const note = String(obj.note ?? obj.notes ?? obj.description ?? '');
+			return { id: `goal-${goalSeq}`, goal, status, note };
+		});
+	}
+
+	function serializeGoalRows(rows: GoalRow[]): Array<Record<string, unknown>> {
+		return rows
+			.filter((row) => row.goal.trim() || row.note.trim())
+			.map((row) => ({
+				goal: row.goal.trim(),
+				status: row.status,
+				achieved: row.status === 'achieved',
+				note: row.note.trim() || undefined
+			}));
+	}
+
+	function syncJsonFromGoalRows() {
+		impactGoalAchievementsText = JSON.stringify(serializeGoalRows(goalRows), null, 2);
+	}
+
+	function addGoalRow() {
+		goalSeq += 1;
+		goalRows = [...goalRows, { id: `goal-${goalSeq}`, goal: '', status: 'in_progress', note: '' }];
+		syncJsonFromGoalRows();
+	}
+
+	function removeGoalRow(id: string) {
+		goalRows = goalRows.filter((row) => row.id !== id);
+		syncJsonFromGoalRows();
+	}
+
+	function applyRawGoalsJson() {
+		try {
+			const parsed = JSON.parse(impactGoalAchievementsText || '[]');
+			if (!Array.isArray(parsed)) {
+				toast.error(get(t)('impactReview.goalAchievementsInvalid'));
+				return;
+			}
+			goalRows = parseGoalRows(parsed);
+			toast.success(get(t)('governanceUi.review.goals.rawJsonApplied'));
+		} catch {
+			toast.error(get(t)('impactReview.goalAchievementsInvalid'));
+		}
+	}
+
 	function syncImpactForm() {
 		impactRating = impactReviewDetail?.review.rating || '';
 		impactStatus = impactReviewDetail?.review.status || 'collecting';
 		impactAchievements = impactReviewDetail?.review.achievements || '';
 		impactLessons = impactReviewDetail?.review.lessons || '';
+		goalRows = parseGoalRows(impactReviewDetail?.review.goal_achievements);
 		impactGoalAchievementsText = JSON.stringify(
 			impactReviewDetail?.review.goal_achievements || [],
 			null,
@@ -109,13 +186,8 @@
 
 	async function saveImpactReview() {
 		if (!proposalId || !impactReviewDetail) return;
-		let parsedGoalAchievements: unknown = [];
-		try {
-			parsedGoalAchievements = JSON.parse(impactGoalAchievementsText || '[]');
-		} catch {
-			toast.error(get(t)('impactReview.goalAchievementsInvalid'));
-			return;
-		}
+		syncJsonFromGoalRows();
+		const parsedGoalAchievements = serializeGoalRows(goalRows);
 
 		impactSaving = true;
 		const res = await impactReviewsApi.updateByProposal(proposalId, {
@@ -172,9 +244,13 @@
 				data-testid="proposal-review-not-found"
 			/>
 		{:else}
-			<div class="mb-3 text-meta text-fg-muted">
-				<p>{$t('impactReview.proposalId')}: {proposal.id}</p>
-				<p>{$t('governance.createdAtLabel')}: {new Date(proposal.created_at).toLocaleString()}</p>
+			<div class="mb-4 border-b border-line pb-3">
+				<h2 class="text-subhead font-semibold text-fg">{proposal.title}</h2>
+				<p class="mt-1 text-meta text-fg-muted">
+					{$t(`governance.status.${proposal.status}`)} · {$t('governance.createdAtLabel')}: {new Date(
+						proposal.created_at
+					).toLocaleString()}
+				</p>
 			</div>
 
 			{#if loadingImpactReview}
@@ -191,8 +267,7 @@
 					</button>
 				{/if}
 			{:else}
-				<div class="mb-3 grid grid-cols-1 gap-2 text-meta text-fg-muted md:grid-cols-4">
-					<p>{$t('impactReview.reviewId')}: {impactReviewDetail.review.id}</p>
+				<div class="mb-4 grid grid-cols-1 gap-2 text-meta text-fg-muted md:grid-cols-3">
 					<p>
 						{$t('impactReview.scheduledAt')}: {impactReviewDetail.review.scheduled_at
 							? new Date(impactReviewDetail.review.scheduled_at).toLocaleString()
@@ -209,7 +284,7 @@
 							: $t('impactReview.no')}
 					</p>
 				</div>
-				<div class="space-y-3">
+				<div class="space-y-4">
 					<div class="grid grid-cols-1 gap-3 md:grid-cols-2">
 						<div>
 							<label for="proposal-review-status" class="mb-1 block text-support text-fg-muted"
@@ -235,26 +310,109 @@
 								bind:value={impactRating}
 								class="w-full rounded-control border border-input bg-field px-3 py-2 text-label"
 							>
-								<option value="">{`- ${$t('impactReview.ratingAll')} -`}</option>
-								<option value="S">S</option>
-								<option value="A">A</option>
-								<option value="B">B</option>
-								<option value="C">C</option>
-								<option value="F">F</option>
+								<option value="">{$t('governanceUi.review.ratingUnselected')}</option>
+								<option value="S">{$t('governanceUi.review.ratings.S')}</option>
+								<option value="A">{$t('governanceUi.review.ratings.A')}</option>
+								<option value="B">{$t('governanceUi.review.ratings.B')}</option>
+								<option value="C">{$t('governanceUi.review.ratings.C')}</option>
+								<option value="F">{$t('governanceUi.review.ratings.F')}</option>
 							</select>
 						</div>
 					</div>
-					<div>
-						<label for="proposal-review-goals" class="mb-1 block text-support text-fg-muted"
-							>{$t('impactReview.goalAchievements')}</label
-						>
-						<textarea
-							id="proposal-review-goals"
-							bind:value={impactGoalAchievementsText}
-							rows="6"
-							class="w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
-						></textarea>
+
+					<div class="space-y-2">
+						<div class="flex items-center justify-between gap-2">
+							<span class="text-support font-medium text-fg">
+								{$t('impactReview.goalAchievements')}
+							</span>
+							<button
+								type="button"
+								onclick={addGoalRow}
+								class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1 text-meta text-fg hover:bg-raised"
+							>
+								<Plus class="h-3.5 w-3.5" aria-hidden="true" />
+								{$t('governanceUi.review.goals.add')}
+							</button>
+						</div>
+						{#if goalRows.length === 0}
+							<p class="rounded-control border border-line bg-surface p-3 text-meta text-fg-muted">
+								{$t('governanceUi.review.goals.empty')}
+							</p>
+						{:else}
+							<div class="space-y-2">
+								{#each goalRows as row (row.id)}
+									<div
+										class="grid grid-cols-1 gap-2 rounded-control border border-line bg-surface p-2.5 md:grid-cols-12"
+									>
+										<input
+											type="text"
+											bind:value={row.goal}
+											oninput={syncJsonFromGoalRows}
+											placeholder={$t('governanceUi.review.goals.namePlaceholder')}
+											class="rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg md:col-span-4"
+										/>
+										<select
+											bind:value={row.status}
+											onchange={syncJsonFromGoalRows}
+											class="rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg md:col-span-3"
+										>
+											<option value="achieved"
+												>{$t('governanceUi.review.goals.status.achieved')}</option
+											>
+											<option value="partial"
+												>{$t('governanceUi.review.goals.status.partial')}</option
+											>
+											<option value="in_progress"
+												>{$t('governanceUi.review.goals.status.in_progress')}</option
+											>
+											<option value="not_achieved"
+												>{$t('governanceUi.review.goals.status.not_achieved')}</option
+											>
+										</select>
+										<input
+											type="text"
+											bind:value={row.note}
+											oninput={syncJsonFromGoalRows}
+											placeholder={$t('governanceUi.review.goals.notePlaceholder')}
+											class="rounded-control border border-input bg-field px-2.5 py-1.5 text-meta text-fg md:col-span-4"
+										/>
+										<button
+											type="button"
+											onclick={() => removeGoalRow(row.id)}
+											aria-label={$t('governanceUi.review.goals.remove')}
+											class="rounded-control border border-line bg-raised px-2 py-1.5 text-meta text-danger hover:bg-danger-soft md:col-span-1"
+										>
+											✕
+										</button>
+									</div>
+								{/each}
+							</div>
+						{/if}
+						<details class="rounded-control border border-line bg-surface p-2.5">
+							<summary class="cursor-pointer text-meta text-fg-muted">
+								{$t('governanceUi.review.goals.rawJsonSummary')}
+							</summary>
+							<p class="mt-2 text-meta text-fg-muted">
+								{$t('governanceUi.review.goals.rawJsonHint')}
+							</p>
+							<textarea
+								id="proposal-review-goals"
+								bind:value={impactGoalAchievementsText}
+								rows="5"
+								class="mt-2 w-full rounded-control border border-input bg-field px-3 py-2 font-mono text-meta"
+							></textarea>
+							<div class="mt-2 flex justify-end">
+								<button
+									type="button"
+									onclick={applyRawGoalsJson}
+									class="rounded-control border border-line bg-raised px-2.5 py-1 text-meta text-fg hover:bg-surface"
+								>
+									{$t('governanceUi.review.goals.applyRawJson')}
+								</button>
+							</div>
+						</details>
 					</div>
+
 					<div>
 						<label for="proposal-review-achievements" class="mb-1 block text-support text-fg-muted"
 							>{$t('impactReview.achievements')}</label

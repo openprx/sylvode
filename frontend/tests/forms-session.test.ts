@@ -1,11 +1,13 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	buildFormsRefreshRecordParams,
 	cloneFormsSnapshot,
 	formsDraftDirty,
 	formsFingerprint,
 	FormsRefreshLatch,
 	mayRefreshForms,
+	preserveSelectedRecordOnRefresh,
 	recordWriteVersion,
 	restoredFormsSnapshot,
 	type FormsSessionSnapshot
@@ -83,5 +85,57 @@ describe('retained Forms session contract', () => {
 		assert.equal(await latch.run(async () => {}), true);
 		latch.dispose();
 		assert.equal(await latch.run(async () => {}), false);
+	});
+	test('refresh record params preserve active page, page size, view, sort, filter, and focused ids', () => {
+		const params = buildFormsRefreshRecordParams({
+			paging: true,
+			recordPage: 3,
+			listPageSize: 25,
+			query: {
+				view_id: 'view-1',
+				sort: 'created_at:desc',
+				filter: { logic: 'and', conditions: [{ field: 'status', operator: 'eq', value: 'open' }] },
+				per_page: 100,
+				clientFilter: false
+			},
+			focusedRecordIds: ['r1', 'r2'],
+			maxExportRecordIds: 50
+		});
+		assert.deepEqual(params, {
+			page: 3,
+			per_page: 25,
+			view_id: 'view-1',
+			sort: 'created_at:desc',
+			filter: JSON.stringify({
+				logic: 'and',
+				conditions: [{ field: 'status', operator: 'eq', value: 'open' }]
+			}),
+			record_ids: ['r1', 'r2']
+		});
+		const nonPaged = buildFormsRefreshRecordParams({
+			paging: false,
+			recordPage: 4,
+			listPageSize: 25,
+			query: { filter: null, per_page: 100, clientFilter: true },
+			focusedRecordIds: ['r1'],
+			maxExportRecordIds: 50
+		});
+		assert.equal(nonPaged.page, 1);
+		assert.equal(nonPaged.per_page, 100);
+		assert.equal(nonPaged.filter, 'null');
+		assert.equal(nonPaged.record_ids, undefined);
+	});
+	test('refresh preserves an open side-panel record even when absent from the current page', () => {
+		const open = { id: 'rec-page-2', title: 'Open' };
+		const refreshed = { id: 'rec-page-2', title: 'Updated' };
+		assert.deepEqual(
+			preserveSelectedRecordOnRefresh(open, 'rec-page-2', [{ id: 'rec-page-1', title: 'Other' }]),
+			open
+		);
+		assert.deepEqual(preserveSelectedRecordOnRefresh(open, 'rec-page-2', [refreshed]), refreshed);
+		assert.equal(
+			preserveSelectedRecordOnRefresh(open, null, [{ id: 'rec-page-1', title: 'Other' }]),
+			null
+		);
 	});
 });

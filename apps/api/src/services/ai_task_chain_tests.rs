@@ -16,7 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::ai_task_fixture::seed_task;
-use super::ai_task_reply::{CompletionInput, Outcome, route_completion};
+use super::ai_task_reply::{CompletionInput, Outcome, dispatch_and_send, route_completion};
 use super::ai_task_service::{
     AiTaskRow, ChainRefusal, CreateAiTaskInput, DispatchOrigin, DispatchOutcome, create_ai_task, dispatch_ai_task,
 };
@@ -68,8 +68,13 @@ async fn run(db: &DatabaseConnection, bot: Uuid) {
     .await;
 }
 
-async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Result<(), crate::error::ApiError> {
-    crate::middleware::write_credential::WriteCredential::session(&claims_for(author))?
+async fn comment_body(
+    w: &W,
+    author: Uuid,
+    issue: Uuid,
+    mentions: Vec<Uuid>,
+) -> Result<serde_json::Value, crate::error::ApiError> {
+    let response = crate::middleware::write_credential::WriteCredential::session(&claims_for(author))?
         .scope(Box::pin(crate::routes::comment::create_comment(
             State(w.state.clone()),
             Extension(claims_for(author)),
@@ -83,8 +88,18 @@ async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Resul
                 mentions: Some(mentions),
             }),
         )))
-        .await
-        .map(|_| ())
+        .await?;
+    let bytes = axum::body::to_bytes(
+        axum::response::IntoResponse::into_response(response).into_body(),
+        1024 * 1024,
+    )
+    .await
+    .expect("read comment response body");
+    Ok(serde_json::from_slice(&bytes).expect("json comment response"))
+}
+
+async fn comment(w: &W, author: Uuid, issue: Uuid, mentions: Vec<Uuid>) -> Result<(), crate::error::ApiError> {
+    comment_body(w, author, issue, mentions).await.map(|_| ())
 }
 
 struct Cast {
@@ -223,6 +238,354 @@ async fn the_same_bot_twice_in_a_chain_for_one_work_item_is_refused() {
     let task = task_of(db, a).await.expect("task");
     assert_eq!(tasks_of(db, a).await, 2);
     assert_eq!(task.chain_depth, 2);
+    scratch.drop_self().await;
+}
+
+/// A task that failed before the bot ever acknowledged it (for example, refused by the runner)
+/// never ran and must not poison the chain for subsequent mentions of the same bot. Once a bot
+/// actually acknowledges a task in the chain, repeating it on the same item is still a cycle.
+#[tokio::test]
+async fn unacknowledged_failed_task_does_not_trigger_chain_cycle() {
+    let scratch = scratch_or_skip!("chain_unacked_fail");
+    let db = &scratch.db;
+    let c = cast(db, "c2b", 2).await;
+    let (a, b) = (c.bots[0], c.bots[1]);
+
+    comment(&c.w, c.w.owner, c.issue, vec![a]).await.expect("human");
+    run(db, a).await;
+    comment(&c.w, a, c.issue, vec![b]).await.expect("first mention of b");
+    assert_eq!(tasks_of(db, b).await, 1);
+
+    // Simulate runner refusal before b ever acknowledged the task.
+    exec(
+        db,
+        "UPDATE ai_tasks SET status = 'failed', acknowledged_at = NULL WHERE ai_participant_id = $1",
+        vec![b.into()],
+    )
+    .await;
+
+    // Mentioning b again in the same chain succeeds because b never actually ran.
+    let retry_body = comment_body(&c.w, a, c.issue, vec![b])
+        .await
+        .expect("second mention of b after unacked failure");
+    assert_eq!(tasks_of(db, b).await, 2, "unacknowledged failed task must not block b");
+    let second_b = task_of(db, b).await.expect("second task for b");
+    assert!(
+        retry_body["data"].get("warnings").is_none(),
+        "no chain refusal warning expected: {retry_body}"
+    );
+    let retry_dispatches = retry_body["data"]["mention_tasks"]
+        .as_array()
+        .expect("mention_tasks on queued comment response");
+    assert_eq!(retry_dispatches.len(), 1, "{retry_body}");
+    assert_eq!(retry_dispatches[0]["bot_id"], b.to_string());
+    assert_eq!(retry_dispatches[0]["status"], "queued");
+    assert_eq!(retry_dispatches[0]["task_id"], second_b.id.to_string());
+    assert_eq!(refusals(db).await, 0);
+
+    // Once b acknowledges the task and then fails, b has participated in the chain and a repeat is refused.
+    exec(
+        db,
+        "UPDATE ai_tasks SET status = 'failed', acknowledged_at = now() WHERE id = $1",
+        vec![second_b.id.into()],
+    )
+    .await;
+    let refused_body = comment_body(&c.w, a, c.issue, vec![b])
+        .await
+        .expect("third mention of b after acked failure");
+    assert_eq!(tasks_of(db, b).await, 2, "acked task still blocks repeat in chain");
+    let warnings = refused_body["data"]["warnings"]
+        .as_array()
+        .expect("chain refusal warning on comment response");
+    assert_eq!(warnings.len(), 1, "{refused_body}");
+    assert!(warnings[0].as_str().is_some_and(|w| w.contains("chain_cycle")));
+    let refused_dispatches = refused_body["data"]["mention_tasks"]
+        .as_array()
+        .expect("mention_tasks on refused comment response");
+    assert_eq!(refused_dispatches.len(), 1, "{refused_body}");
+    assert_eq!(refused_dispatches[0]["bot_id"], b.to_string());
+    assert_eq!(refused_dispatches[0]["status"], "refused");
+    assert_eq!(refused_dispatches[0]["reason"], "chain_cycle");
+    assert!(refused_dispatches[0].get("task_id").is_none());
+    assert_eq!(refusals(db).await, 1);
+    scratch.drop_self().await;
+}
+
+/// A task completion reply to the direct requester (`A -> B -> A`) delivers once with structured
+/// `mention_tasks`, while a subsequent bounce (`A -> B -> A -> B`) is refused with `chain_cycle`,
+/// and project-read permission skips stay silent in both `warnings` and `mention_tasks`.
+#[tokio::test]
+async fn chain_refusal_surfaces_warning_on_reply_and_keeps_scope_skips_silent() {
+    let scratch = scratch_or_skip!("chain_warn");
+    let db = &scratch.db;
+    let c = cast(db, "c2c", 3).await;
+    let (a, b, blind) = (c.bots[0], c.bots[1], c.bots[2]);
+    exec(
+        db,
+        "UPDATE workspace_bots SET project_scope = 'projects', default_project_level = 'none' WHERE id = $1",
+        vec![blind.into()],
+    )
+    .await;
+
+    // Human starts a -> a runs and mentions b + blind.
+    comment(&c.w, c.w.owner, c.issue, vec![a]).await.expect("human");
+    run(db, a).await;
+    let a_to_b = comment_body(&c.w, a, c.issue, vec![b, blind])
+        .await
+        .expect("a mentions b and blind");
+    assert!(
+        a_to_b["data"].get("warnings").is_none(),
+        "project-scope skip must not emit a warning: {a_to_b}"
+    );
+    assert_eq!(tasks_of(db, b).await, 1);
+    assert_eq!(tasks_of(db, blind).await, 0);
+    let task_b = AiTaskRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, project_id, ai_participant_id, task_type, reference_type, reference_id, status, priority, \
+                payload, result, error_message, idempotency_key, attempts, max_attempts, next_retry_at, \
+                started_at, completed_at, created_at, updated_at \
+         FROM ai_tasks WHERE ai_participant_id = $1",
+        vec![b.into()],
+    ))
+    .one(db)
+    .await
+    .expect("query")
+    .expect("task b");
+    let a_to_b_dispatches = a_to_b["data"]["mention_tasks"].as_array().expect("mention_tasks for b");
+    assert_eq!(
+        a_to_b_dispatches.len(),
+        1,
+        "blind bot must stay absent from mention_tasks: {a_to_b}"
+    );
+    assert_eq!(a_to_b_dispatches[0]["bot_id"], b.to_string());
+    assert_eq!(a_to_b_dispatches[0]["status"], "queued");
+    assert_eq!(a_to_b_dispatches[0]["task_id"], task_b.id.to_string());
+
+    // b runs and completes mentioning its direct requester `a`: allowed once so `a` gets the reply.
+    run(db, b).await;
+    let txn = db.begin().await.expect("begin");
+    let mut routed = route_completion(
+        &c.w.state,
+        &txn,
+        &task_b,
+        &CompletionInput {
+            outcome: Outcome::Done,
+            summary: "handing answer back to requester".to_owned(),
+            artifacts: Vec::new(),
+            vote: None,
+            vote_reason: None,
+            mentions: vec![a],
+        },
+    )
+    .await
+    .expect("route completion");
+    exec(
+        &txn,
+        "UPDATE ai_tasks SET status = 'completed', completed_at = now() WHERE id = $1",
+        vec![task_b.id.into()],
+    )
+    .await;
+    txn.commit().await.expect("commit");
+    dispatch_and_send(&c.w.state, &mut routed)
+        .await
+        .expect("dispatch mentions");
+    assert!(
+        routed.report.warnings.is_empty(),
+        "direct requester return-reply must succeed: {:?}",
+        routed.report.warnings
+    );
+    assert_eq!(tasks_of(db, a).await, 2, "a receives b's completion reply");
+    let return_a = task_of(db, a).await.expect("return task for a");
+    assert_eq!(return_a.chain_depth, 2);
+    assert_eq!(return_a.chain_parent_id, Some(task_b.id));
+    assert_eq!(routed.report.mention_tasks.len(), 1);
+    assert_eq!(routed.report.mention_tasks[0].bot_id, a);
+    assert_eq!(routed.report.mention_tasks[0].status, "queued");
+    assert_eq!(routed.report.mention_tasks[0].task_id, Some(return_a.id));
+    assert_eq!(tasks_of(db, blind).await, 0);
+
+    // If `a` then tries to bounce back to `b` in the same chain (`A -> B -> A -> B`), chain_cycle refuses it.
+    exec(
+        db,
+        "UPDATE ai_tasks SET status = 'completed', completed_at = now() WHERE ai_participant_id = $1 AND id <> $2",
+        vec![a.into(), return_a.id.into()],
+    )
+    .await;
+    exec(
+        db,
+        "UPDATE ai_tasks SET status = 'acknowledged', started_at = now() WHERE id = $1",
+        vec![return_a.id.into()],
+    )
+    .await;
+    let task_return_a = AiTaskRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, project_id, ai_participant_id, task_type, reference_type, reference_id, status, priority, \
+                payload, result, error_message, idempotency_key, attempts, max_attempts, next_retry_at, \
+                started_at, completed_at, created_at, updated_at \
+         FROM ai_tasks WHERE id = $1",
+        vec![return_a.id.into()],
+    ))
+    .one(db)
+    .await
+    .expect("query")
+    .expect("return task a");
+    let txn = db.begin().await.expect("begin");
+    let mut bounce = route_completion(
+        &c.w.state,
+        &txn,
+        &task_return_a,
+        &CompletionInput {
+            outcome: Outcome::Done,
+            summary: "bouncing back again".to_owned(),
+            artifacts: Vec::new(),
+            vote: None,
+            vote_reason: None,
+            mentions: vec![b],
+        },
+    )
+    .await
+    .expect("route bounce");
+    exec(
+        &txn,
+        "UPDATE ai_tasks SET status = 'completed', completed_at = now() WHERE id = $1",
+        vec![task_return_a.id.into()],
+    )
+    .await;
+    txn.commit().await.expect("commit");
+    dispatch_and_send(&c.w.state, &mut bounce)
+        .await
+        .expect("dispatch bounce");
+    assert_eq!(bounce.report.warnings.len(), 1, "{:?}", bounce.report.warnings);
+    assert!(
+        bounce.report.warnings[0].contains("chain_cycle") && bounce.report.warnings[0].contains(&b.to_string()),
+        "{:?}",
+        bounce.report.warnings
+    );
+    assert_eq!(bounce.report.mention_tasks.len(), 1);
+    assert_eq!(bounce.report.mention_tasks[0].bot_id, b);
+    assert_eq!(bounce.report.mention_tasks[0].status, "refused");
+    assert_eq!(bounce.report.mention_tasks[0].reason, Some("chain_cycle"));
+    assert_eq!(bounce.report.mention_tasks[0].task_id, None);
+    assert_eq!(tasks_of(db, b).await, 1, "second bounce back to b is refused");
+    scratch.drop_self().await;
+}
+
+/// Only the direct requester receives the one-time return-reply exception: a non-direct ancestor
+/// (`A -> B -> C`, `C` replying to `A`) is still refused, and equal-depth active sibling tasks
+/// do not hijack the `cause` task's chain during reply dispatch.
+#[tokio::test]
+async fn non_direct_ancestor_reply_is_refused_and_equal_depth_cause_wins() {
+    let scratch = scratch_or_skip!("chain_ancestor");
+    let db = &scratch.db;
+    let c = cast(db, "c2d", 3).await;
+    let (a, b, d) = (c.bots[0], c.bots[1], c.bots[2]);
+    let other_issue = seed_work_item(db, &c.w.tenant, "Sibling").await;
+
+    // A -> B -> D on `c.issue`.
+    comment(&c.w, c.w.owner, c.issue, vec![a]).await.expect("human -> a");
+    run(db, a).await;
+    comment(&c.w, a, c.issue, vec![b]).await.expect("a -> b");
+    run(db, b).await;
+    comment(&c.w, b, c.issue, vec![d]).await.expect("b -> d");
+    run(db, d).await;
+
+    let task_d = AiTaskRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, project_id, ai_participant_id, task_type, reference_type, reference_id, status, priority, \
+                payload, result, error_message, idempotency_key, attempts, max_attempts, next_retry_at, \
+                started_at, completed_at, created_at, updated_at \
+         FROM ai_tasks WHERE ai_participant_id = $1",
+        vec![d.into()],
+    ))
+    .one(db)
+    .await
+    .expect("query")
+    .expect("task d");
+
+    // D completes mentioning A (grandparent, not direct requester B): still refused.
+    let txn = db.begin().await.expect("begin");
+    let mut routed_d = route_completion(
+        &c.w.state,
+        &txn,
+        &task_d,
+        &CompletionInput {
+            outcome: Outcome::Done,
+            summary: "skipping parent straight to grandparent".to_owned(),
+            artifacts: Vec::new(),
+            vote: None,
+            vote_reason: None,
+            mentions: vec![a],
+        },
+    )
+    .await
+    .expect("route d");
+    exec(
+        &txn,
+        "UPDATE ai_tasks SET status = 'completed', completed_at = now() WHERE id = $1",
+        vec![task_d.id.into()],
+    )
+    .await;
+    txn.commit().await.expect("commit");
+    dispatch_and_send(&c.w.state, &mut routed_d).await.expect("dispatch d");
+    assert_eq!(routed_d.report.warnings.len(), 1, "{:?}", routed_d.report.warnings);
+    assert!(routed_d.report.warnings[0].contains("chain_cycle"));
+    assert_eq!(tasks_of(db, a).await, 1);
+
+    // Give B a newer sibling active task at the same chain_depth (1) on `other_issue`, then complete
+    // B's original task mentioning A: tie-breaking on `cause` must keep B's original task as parent.
+    let task_b = AiTaskRow::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT id, project_id, ai_participant_id, task_type, reference_type, reference_id, status, priority, \
+                payload, result, error_message, idempotency_key, attempts, max_attempts, next_retry_at, \
+                started_at, completed_at, created_at, updated_at \
+         FROM ai_tasks WHERE ai_participant_id = $1",
+        vec![b.into()],
+    ))
+    .one(db)
+    .await
+    .expect("query")
+    .expect("task b");
+    let sibling_b = seed_task(db, &c.w.tenant, b, "acknowledged", 1, 5).await;
+    exec(
+        db,
+        "UPDATE ai_tasks SET chain_depth = 1, chain_root_id = id, started_at = now() + interval '5 seconds', \
+         reference_type = 'work_item', reference_id = $2 WHERE id = $1",
+        vec![sibling_b.into(), other_issue.into()],
+    )
+    .await;
+
+    let txn = db.begin().await.expect("begin");
+    let mut routed_b = route_completion(
+        &c.w.state,
+        &txn,
+        &task_b,
+        &CompletionInput {
+            outcome: Outcome::Done,
+            summary: "answering direct requester despite equal-depth sibling".to_owned(),
+            artifacts: Vec::new(),
+            vote: None,
+            vote_reason: None,
+            mentions: vec![a],
+        },
+    )
+    .await
+    .expect("route b");
+    exec(
+        &txn,
+        "UPDATE ai_tasks SET status = 'completed', completed_at = now() WHERE id = $1",
+        vec![task_b.id.into()],
+    )
+    .await;
+    txn.commit().await.expect("commit");
+    dispatch_and_send(&c.w.state, &mut routed_b).await.expect("dispatch b");
+    assert!(
+        routed_b.report.warnings.is_empty(),
+        "equal-depth sibling must not hijack cause task: {:?}",
+        routed_b.report.warnings
+    );
+    assert_eq!(tasks_of(db, a).await, 2);
+    let reply_a = task_of(db, a).await.expect("reply task for a");
+    assert_eq!(reply_a.chain_parent_id, Some(task_b.id));
     scratch.drop_self().await;
 }
 

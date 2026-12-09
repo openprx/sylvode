@@ -45,6 +45,8 @@ export interface RailItemModel {
 	badge: string | null;
 	/** What assistive technology reads; differs from `label` only with a badge. */
 	accessibleName: string;
+	/** Optional richer hover tooltip text (falls back to `label`). */
+	tooltip?: string;
 	shortcutKind?: ShortcutKind;
 }
 
@@ -113,7 +115,8 @@ export function buildRailModel(input: RailModelInput): RailModel {
 			selected: !unavailable && (selection.shortcutId === item.id || governanceOpen),
 			unavailableReason: availability.state === 'unavailable' ? t(availability.reason) : null,
 			badge: null,
-			accessibleName: item.label,
+			accessibleName: item.tooltip ?? item.label,
+			tooltip: item.tooltip,
 			shortcutKind: item.kind
 		};
 	});
@@ -146,6 +149,17 @@ export function currentPageShortcut(input: {
 	const label = input.label.trim();
 	if (!label || ctx.settings) return null;
 	const workspaceId = ctx.workspaceId ?? undefined;
+	if (ctx.issueId && ctx.projectId && ctx.workspaceId) {
+		return {
+			id: shortcutId('issue', ctx.issueId),
+			kind: 'issue',
+			label,
+			href: url.pathname,
+			workspaceId,
+			projectId: ctx.projectId,
+			objectId: ctx.issueId
+		};
+	}
 	if (ctx.formId && ctx.projectId) {
 		return {
 			id: shortcutId('form', ctx.formId),

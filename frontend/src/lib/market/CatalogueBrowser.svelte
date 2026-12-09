@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { t } from 'svelte-i18n';
+	import Select from '#lib/ui/select/Select.svelte';
 	import StatusChip from '#lib/ui/status-chip/StatusChip.svelte';
 	import TextField from '#lib/ui/text-field/TextField.svelte';
 	import { catalogueApi, type CatalogueCapability } from './api';
@@ -17,7 +18,7 @@
 	let failed = $state(false);
 	let capabilities = $state.raw<CatalogueCapability[]>([]);
 	let query = $state('');
-	let area = $state('');
+	let area = $state<string | null>(null);
 
 	onMount(async () => {
 		const response = await catalogueApi.plugin();
@@ -27,9 +28,10 @@
 	});
 
 	const areas = $derived([...new Set(capabilities.map((c) => areaOf(c.id)))].sort());
+	const areaOptions = $derived(areas.map((key) => ({ value: key, label: areaName(key) })));
 	const shown = $derived(
 		searchCatalogue(
-			capabilities.filter((c) => area === '' || areaOf(c.id) === area),
+			capabilities.filter((c) => !area || areaOf(c.id) === area),
 			query
 		)
 	);
@@ -55,6 +57,12 @@
 		const text = get(t)(path);
 		return text === path ? '' : text;
 	}
+
+	function lookupOrRaw(prefix: string, value: string): string {
+		const path = `${prefix}.${value}`;
+		const text = get(t)(path);
+		return text === path ? value : text;
+	}
 </script>
 
 <div class="space-y-4" data-market-catalogue>
@@ -65,20 +73,23 @@
 
 	<div class="flex flex-wrap items-end gap-3">
 		<div class="min-w-64 flex-1">
-			<TextField label={$t('market.catSearch')} bind:value={query} spellcheck={false} />
+			<TextField
+				label={$t('market.catSearch')}
+				placeholder={$t('market.catSearchPlaceholder')}
+				bind:value={query}
+				spellcheck={false}
+			/>
 		</div>
-		<label class="text-support text-fg">
-			<span class="mb-1 block">{$t('market.catArea')}</span>
-			<select
-				class="rounded-control border border-line bg-raised px-3 py-2 text-label"
-				bind:value={area}
-			>
-				<option value="">{$t('market.catAreaAll')}</option>
-				{#each areas as key (key)}
-					<option value={key}>{areaName(key)}</option>
-				{/each}
-			</select>
-		</label>
+		<div class="w-52">
+			<Select
+				label={$t('market.catArea')}
+				value={area}
+				options={areaOptions}
+				allowEmpty
+				placeholder={$t('market.catAreaAll')}
+				onchange={(value) => (area = value)}
+			/>
+		</div>
 	</div>
 
 	{#if loading}
@@ -101,7 +112,7 @@
 			{#each groups as [key, items] (key)}
 				<details
 					class="rounded-card border border-line bg-raised"
-					open={query.trim() !== '' || area !== ''}
+					open={query.trim() !== '' || Boolean(area)}
 					data-catalogue-area={key}
 				>
 					<summary class="cursor-pointer px-4 py-3">
@@ -126,9 +137,13 @@
 											<code class="text-fg">{operation.op}</code>
 											· {operation.method}
 											<code>{operation.path}</code>
-											· {$t('market.catScope', { values: { scope: operation.scope } })}
+											· {$t('market.catScope', {
+												values: { scope: lookupOrRaw('market.catScopeValue', operation.scope) }
+											})}
 											{#if operation.stability !== 'stable'}
-												<StatusChip tone="warning">{operation.stability}</StatusChip>
+												<StatusChip tone="warning">
+													{lookupOrRaw('market.catStability', operation.stability)}
+												</StatusChip>
 											{/if}
 											{#if operation.comment}
 												<span class="block">{operation.comment}</span>

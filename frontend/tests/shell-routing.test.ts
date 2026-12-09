@@ -24,6 +24,8 @@ suite.check('destinations by route', () => {
 		['/my-work', 'home'],
 		['/search?q=a', 'home'],
 		[`/workspace/${W}/projects`, 'projects'],
+		[`/workspace/${W}/spaces`, 'projects'],
+		[`/workspace/${W}/spaces?space=s1`, 'projects'],
 		[`/workspace/${W}/projects/${P}/issues/i1`, 'projects'],
 		[`/workspace/${W}/projects/${P}/forms/records/r1`, 'projects'],
 		[`/workspace/${W}/projects/${P}/apps`, 'projects'],
@@ -51,7 +53,7 @@ suite.check('settings mode by route', () => {
 	const cases: Array<[string, string, string]> = [
 		[`/workspace/${W}/projects/${P}/settings/plugins`, 'project', 'plugins'],
 		[`/workspace/${W}/projects/${P}/settings/plugins/creator`, 'project', 'plugins'],
-		[`/workspace/${W}/projects/${P}/settings`, 'project', 'plugins'],
+		[`/workspace/${W}/projects/${P}/settings`, 'project', 'general'],
 		[`/workspace/${W}/settings/flow/operations`, 'workspace', 'flow'],
 		[`/workspace/${W}/settings/flow/package/imports/i`, 'workspace', 'flow'],
 		[`/workspace/${W}/settings/navigation`, 'workspace', 'navigation'],
@@ -103,7 +105,11 @@ suite.check('unknown paths fall back to Home', () => {
 suite.check('destination roots by scope', () => {
 	const off = { personal: false, workspaces: {} };
 	const on = { personal: true, workspaces: { [W]: true } };
-	assertDeepEqual([...DEFAULT_DESTINATIONS], ['home', 'projects', 'flow'], 'defaults');
+	assertDeepEqual(
+		[...DEFAULT_DESTINATIONS],
+		['home', 'projects', 'flow', 'governance'],
+		'defaults'
+	);
 	assertDeepEqual(
 		destinationRoot('home', 'personal', off),
 		{ available: true, href: '/workspace' },
@@ -116,8 +122,8 @@ suite.check('destination roots by scope', () => {
 	);
 	assertDeepEqual(
 		destinationRoot('projects', W, off),
-		{ available: true, href: `/workspace/${W}/projects` },
-		'projects ws'
+		{ available: true, href: `/workspace/${W}/spaces` },
+		'spaces ws'
 	);
 	assertDeepEqual(
 		destinationRoot('flow', 'personal', on),
@@ -130,10 +136,20 @@ suite.check('destination roots by scope', () => {
 		'flow ws'
 	);
 	assertEqual(destinationRoot('flow', 'personal', off).available, false, 'flow personal off');
-	assertEqual(
-		destinationRoot('flow', W, { personal: true, workspaces: { [W]: undefined } }).available,
-		false,
-		'flow unknown'
+	assertDeepEqual(
+		destinationRoot('flow', 'personal', { personal: undefined, workspaces: {} }),
+		{ available: true, href: '/flow' },
+		'flow personal loading is optimistically navigable'
+	);
+	assertDeepEqual(
+		destinationRoot('flow', W, { personal: true, workspaces: { [W]: undefined } }),
+		{ available: true, href: `/workspace/${W}/flow` },
+		'flow workspace loading is optimistically navigable'
+	);
+	assertDeepEqual(
+		destinationRoot('flow', W, { personal: true, workspaces: { [W]: false } }),
+		{ available: false, reasonKey: 'shell.destinations.flowUnavailableWorkspace' },
+		'flow workspace explicitly disabled'
 	);
 	assertDeepEqual(
 		destinationRoot('governance', W, off),
@@ -151,7 +167,7 @@ suite.check('rail href prefers the remembered location when reachable', () => {
 	);
 	assertDeepEqual(
 		railHref('projects', W, undefined, on),
-		{ available: true, href: `/workspace/${W}/projects` },
+		{ available: true, href: `/workspace/${W}/spaces` },
 		'root'
 	);
 	assertEqual(
@@ -182,8 +198,11 @@ suite.check('settings groups follow the viewer', () => {
 		'member sees no workspace group'
 	);
 	const personal = settingsGroups({ ...viewer, workspace: null });
-	assertEqual(personal[1].chooseWorkspace, true, 'personal scope asks for a workspace');
-	assertEqual(personal[1].sections.length, 0, 'no sections');
+	assertDeepEqual(
+		personal.map((g) => g.id),
+		['account'],
+		'personal scope omits duplicate workspace chooser row'
+	);
 	const account = settingsGroups({ ...viewer, personalFlow: false })[0];
 	assert(
 		!account.sections.some((s) => s.id === 'flow-packages'),
@@ -198,13 +217,13 @@ suite.check('settings groups follow the viewer', () => {
 		[
 			`/workspace/${W}/settings`,
 			`/workspace/${W}/members`,
+			`/workspace/${W}/settings/drafts`,
 			`/workspace/${W}/webhooks`,
 			`/workspace/${W}/connections`,
 			`/workspace/${W}/workflows`,
 			`/workspace/${W}/settings/flow`,
 			`/workspace/${W}/settings/navigation`,
-			`/workspace/${W}/settings/installations`,
-			`/workspace/${W}/settings/drafts`
+			`/workspace/${W}/settings/installations`
 		],
 		'workspace hrefs keep today URLs'
 	);
@@ -216,10 +235,10 @@ suite.check('project settings show the project group only', () => {
 	const groups = settingsGroups({ ...viewer, project });
 	assertEqual(groups.length, 1, 'one group');
 	assertEqual(groups[0].id, 'project', 'project');
-	assertEqual(
-		groups[0].sections[0].href,
-		`/workspace/${W}/projects/${P}/settings/plugins`,
-		'plugins href'
+	assertEqual(groups[0].sections[0].href, `/workspace/${W}/projects/${P}/settings`, 'general href');
+	assert(
+		groups[0].sections.some((s) => s.href === `/workspace/${W}/projects/${P}/settings/plugins`),
+		'plugins href present'
 	);
 	assertEqual(
 		settingsGroups({ ...viewer, workspaceAdmin: false, project }).length,
@@ -235,7 +254,11 @@ suite.check('sectionFor finds the listed section', () => {
 		'members',
 		'members'
 	);
-	assertEqual(sectionFor(route('/plugins/creator'), groups)?.section.id, 'plugins', 'plugins');
+	assertEqual(
+		sectionFor(route('/plugins/creator'), groups),
+		null,
+		'retired legacy plugins route is not listed in account settings'
+	);
 	assertEqual(sectionFor(route('/admin/ui'), groups), null, 'gallery is not listed');
 	assertEqual(sectionFor(route('/inbox'), groups), null, 'not settings');
 });
@@ -270,7 +293,7 @@ suite.check('page titles', () => {
 	);
 	assertEqual(
 		pageTitle(`/workspace/${W}/projects/${P}/settings`, t),
-		'plugins.projectSettings',
+		'uxP4.projectSettings.pageTitle',
 		'settings landing'
 	);
 	assertEqual(pageTitle(`/workspace/${W}/projects/${P}`, t), 'pageTitle.projectDetail', 'project');

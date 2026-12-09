@@ -29,6 +29,8 @@ import {
 	workspaceHomeTitle,
 	type Translate
 } from '../src/lib/workspace/home';
+import { clearAuthApiCache } from '../src/lib/api/auth';
+import { invalidateWorkspaceMembersCache } from '../src/lib/api/workspaces';
 import { createFlowFeatureStore } from '../src/lib/stores/flow-feature';
 import type { Project } from '../src/lib/api/projects';
 
@@ -325,6 +327,8 @@ const workspaceRow = {
 };
 
 function serve(overrides: Record<string, Reply> = {}): void {
+	clearAuthApiCache();
+	invalidateWorkspaceMembersCache();
 	calls = [];
 	const projects = Array.from({ length: 7 }, (_, i) =>
 		project(i + 1, `2026-10-0${i + 1}T00:00:00Z`)
@@ -450,13 +454,18 @@ await suite.checkAsync(
 
 // ---------------------------------------------------------------- i18n --------------------
 
-suite.check('every workspace.home key the page uses exists in both locales', () => {
+suite.check('every workspace.home and overview key the page uses exists in both locales', () => {
 	const page = readFileSync(
 		join(root, 'src/routes/(app)/workspace/[workspaceId]/+page.svelte'),
 		'utf8'
 	);
-	const used = [...page.matchAll(/'(workspace\.home\.[A-Za-z]+)'/g)].map((m) => m[1] as string);
-	assert(used.length >= 15, `expected the page to use workspace.home keys, found ${used.length}`);
+	const used = [...page.matchAll(/'((?:workspace\.home|overview)\.[A-Za-z0-9]+)'/g)].map(
+		(m) => m[1] as string
+	);
+	assert(
+		used.length >= 15,
+		`expected the page to use overview/workspace.home keys, found ${used.length}`
+	);
 	for (const locale of ['en', 'zh'] as const) {
 		const missing = used.filter((key) => typeof lookup(locales[locale], key) !== 'string');
 		assertDeepEqual(missing, [], `${locale} missing`);

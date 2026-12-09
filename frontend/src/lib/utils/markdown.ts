@@ -33,6 +33,7 @@ export function renderMarkdown(content: string): string {
 	const output: string[] = [];
 	let inCodeBlock = false;
 	let listItems: string[] = [];
+	let quoteLines: string[] = [];
 
 	function flushList() {
 		if (listItems.length === 0) {
@@ -42,11 +43,20 @@ export function renderMarkdown(content: string): string {
 		listItems = [];
 	}
 
+	function flushQuote() {
+		if (quoteLines.length === 0) {
+			return;
+		}
+		output.push(`<blockquote>${quoteLines.join('')}</blockquote>`);
+		quoteLines = [];
+	}
+
 	for (const rawLine of lines) {
 		const line = rawLine.trimEnd();
 
 		if (line.startsWith('```')) {
 			flushList();
+			flushQuote();
 			if (inCodeBlock) {
 				output.push('</code></pre>');
 				inCodeBlock = false;
@@ -64,12 +74,24 @@ export function renderMarkdown(content: string): string {
 
 		if (!line.trim()) {
 			flushList();
+			flushQuote();
+			continue;
+		}
+
+		const quote = line.match(/^>\s?(.*)$/);
+		if (quote) {
+			flushList();
+			const body = quote[1].trim();
+			if (body) {
+				quoteLines.push(`<p>${renderInline(body)}</p>`);
+			}
 			continue;
 		}
 
 		const heading = line.match(/^(#{1,3})\s+(.+)$/);
 		if (heading) {
 			flushList();
+			flushQuote();
 			const level = heading[1].length;
 			output.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
 			continue;
@@ -77,15 +99,18 @@ export function renderMarkdown(content: string): string {
 
 		const list = line.match(/^[-*]\s+(.+)$/);
 		if (list) {
+			flushQuote();
 			listItems.push(`<li>${renderInline(list[1])}</li>`);
 			continue;
 		}
 
 		flushList();
+		flushQuote();
 		output.push(`<p>${renderInline(line)}</p>`);
 	}
 
 	flushList();
+	flushQuote();
 
 	if (inCodeBlock) {
 		output.push('</code></pre>');

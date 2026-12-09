@@ -1370,6 +1370,7 @@ async fn import_form_record_rows(
                 title: row.title,
                 source: Some(source),
                 idempotency_key: row_idempotency_key,
+                deferred_secret_fields: Vec::new(),
             },
         ))
         .await?;

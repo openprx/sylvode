@@ -75,9 +75,14 @@ suite.check('theme-boot: junk or blocked storage falls back to system, never thr
 
 suite.check('account model: options and locale normalisation', () => {
 	assertEqual(THEME_OPTIONS.map((o) => o.value).join(','), 'light,dark,system', 'themes');
-	assertEqual(LOCALE_OPTIONS.map((o) => o.label).join(','), '中文,English', 'languages');
+	assertEqual(LOCALE_OPTIONS.length, 15, '15 supported languages');
+	assertEqual(LOCALE_OPTIONS[0].label, '简体中文', 'zh native name');
+	assertEqual(LOCALE_OPTIONS[2].label, 'English', 'en native name');
+	assertEqual(LOCALE_OPTIONS.find((o) => o.value === 'ar')?.dir, 'rtl', 'arabic is rtl');
 	assertEqual(normalizeAppLocale('en'), 'en', 'en');
-	assertEqual(normalizeAppLocale('fr'), 'zh', 'other falls back');
+	assertEqual(normalizeAppLocale('fr'), 'fr', 'fr supported');
+	assertEqual(normalizeAppLocale('zh-Hant'), 'zh-TW', 'zh-Hant -> zh-TW');
+	assertEqual(normalizeAppLocale('xx-unknown'), 'zh', 'unknown falls back');
 	assertEqual(normalizeAppLocale(null), 'zh', 'null');
 });
 
@@ -115,7 +120,8 @@ await suite.checkAsync(
 		const en = /<[^>]*data-locale-option="en"[^>]*>/.exec(html)?.[0] ?? '';
 		assert(en.includes('aria-checked="true"'), en);
 		assertEqual((html.match(/data-theme-option=/g) ?? []).length, 3, 'three themes');
-		assertEqual((html.match(/data-locale-option=/g) ?? []).length, 2, 'two languages');
+		assertEqual((html.match(/data-locale-option=/g) ?? []).length, 15, 'fifteen languages');
+		assert(html.includes('RTL'), 'rtl badge for arabic');
 		const settings = /<a[^>]*data-shell="account-settings"[^>]*>/.exec(html)?.[0] ?? '';
 		assert(settings.includes('href="/settings"'), settings);
 		assert(html.includes('data-shell="account-signout"'), 'sign out');

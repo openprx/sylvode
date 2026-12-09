@@ -41,16 +41,32 @@
 	} from '#lib/flow/presence.js';
 	import FlowPageBlocks from './FlowPageBlocks.svelte';
 	import {
+		ArrowDown,
+		ArrowUp,
 		Bold,
+		CheckSquare,
 		ChevronDown,
 		ChevronUp,
+		ClipboardType,
 		Code,
 		Copy,
+		CopyPlus,
+		FileOutput,
+		FilePlus2,
+		FolderInput,
 		GripVertical,
+		ImagePlus,
+		IndentDecrease,
+		IndentIncrease,
 		Italic,
+		Link2,
 		MessageSquare,
+		Paperclip,
 		Plus,
+		Scissors,
+		Share2,
 		Strikethrough,
+		Trash2,
 		X
 	} from '@lucide/svelte';
 	import type { Component } from 'svelte';
@@ -61,6 +77,7 @@
 		pageTools?: FlowCanvasTools | null;
 		doc: LoroDocType;
 		scopeId: string;
+		workspaceId?: string | null;
 		pickerScopeId?: string;
 		objectId: string;
 		/** `view`/`comment`, or write access revoked: no typing, no slash menu, no block handle. */
@@ -88,6 +105,7 @@
 	let {
 		doc,
 		scopeId,
+		workspaceId = null,
 		pickerScopeId,
 		objectId,
 		readOnly = false,
@@ -112,6 +130,7 @@
 
 	let host: HTMLDivElement | undefined = $state();
 	let adapter: FlowEditorAdapter | null = null;
+	let mountedDoc: LoroDocType | null = null;
 	let slashMenu = $state<SlashMenuState>({ active: false, query: '', coords: null });
 	let findOpen = $state(false);
 	let findInput: HTMLInputElement | undefined = $state();
@@ -412,6 +431,59 @@
 		blockMenuId = $state<string | null>(null);
 	let hoverHandle = $state<{ top: number; pos: number } | null>(null);
 	let canvas: HTMLDivElement | undefined = $state();
+	let lastHoverElement: HTMLElement | null = null;
+	let hoverRafId: number | null = null;
+	let toolsRafId: number | null = null;
+	let handleRafId: number | null = null;
+
+	function cancelFrame(id: number | null): null {
+		if (id !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+		return null;
+	}
+
+	function scheduleRefreshPageTools(): void {
+		if (typeof requestAnimationFrame !== 'function') {
+			refreshPageTools();
+			return;
+		}
+		if (toolsRafId !== null) return;
+		toolsRafId = requestAnimationFrame(() => {
+			toolsRafId = null;
+			refreshPageTools();
+		});
+	}
+
+	function scheduleSelectedBlockHandle(): void {
+		if (typeof requestAnimationFrame !== 'function') {
+			showSelectedBlockHandle();
+			return;
+		}
+		if (handleRafId !== null) return;
+		handleRafId = requestAnimationFrame(() => {
+			handleRafId = null;
+			if (host?.contains(document.activeElement)) showSelectedBlockHandle();
+		});
+	}
+
+	function commandPopupStyle(anchor: { left: number; top: number }): string {
+		const vw = typeof window === 'undefined' ? 800 : window.innerWidth;
+		const vh = typeof window === 'undefined' ? 600 : window.innerHeight;
+		const margin = 8;
+		const left = Math.max(margin, Math.min(anchor.left, vw - 296));
+		const estimatedHeight = insertMenu?.offsetHeight || 280;
+		const caretLineHeight = 24;
+		const spaceBelow = vh - (anchor.top + 4) - margin;
+		const spaceAbove = anchor.top - caretLineHeight - margin;
+		if (spaceBelow < estimatedHeight && spaceAbove > spaceBelow) {
+			const bottom = Math.max(margin, vh - (anchor.top - caretLineHeight));
+			return `left: ${left}px; bottom: ${bottom}px`;
+		}
+		const top = Math.max(
+			margin,
+			Math.min(anchor.top + 4, vh - Math.min(estimatedHeight, vh - margin * 2) - margin)
+		);
+		return `left: ${left}px; top: ${top}px`;
+	}
 
 	const SLASH_OPTIONS: ReadonlyArray<{ type: FlowBlockType; level?: number; labelKey: string }> = [
 		{ type: 'paragraph', labelKey: 'flow.canvas.slashMenu.paragraph' },
@@ -492,8 +564,10 @@
 	onMount(() => {
 		const editorHost = host;
 		editorHost?.addEventListener('focusin', showSelectedBlockHandle);
+		const currentDoc = doc;
+		mountedDoc = currentDoc;
 		bodyJobs = repository.bodyJobs(objectId);
-		adapter = new FlowEditorAdapter(doc, {
+		adapter = new FlowEditorAdapter(currentDoc, {
 			body: { objectId, jobs: bodyJobs },
 			onClipboardError: (reason) => {
 				inputError =
@@ -515,9 +589,9 @@
 			},
 			onSelectionChange: () => {
 				selection = adapter?.selectionInfo() ?? null;
-				if (host?.contains(document.activeElement)) showSelectedBlockHandle();
+				if (host?.contains(document.activeElement)) scheduleSelectedBlockHandle();
 			},
-			onDocumentChange: refreshPageTools,
+			onDocumentChange: scheduleRefreshPageTools,
 			onKeyDown: (event) => {
 				if (
 					(event.metaKey || event.ctrlKey) &&
@@ -550,18 +624,46 @@
 				mounted.setRemotePresence(peers);
 				bodyReady = true;
 				refreshPageTools();
-				const saved = recalledEditorSelection(doc);
+				const saved = recalledEditorSelection(currentDoc);
 				if (saved) mounted.restoreSelection(saved);
 			});
 		const unsubscribe = presence?.subscribe((value) => {
 			peers = value;
 			mounted.setRemotePresence(value);
 		});
+		const onScroll = (event: Event) => {
+			const target = event.target;
+			if (
+				target instanceof Node &&
+				(menuElement?.contains(target) ||
+					insertMenu?.contains(target) ||
+					outlinePanel?.contains(target))
+			) {
+				return;
+			}
+			if (blockMenu) closeMenu();
+			if (addTarget) closeInsert();
+			if (slashMenu.active) {
+				adapter?.dismissSlash();
+				slashMenu = { active: false, query: '', coords: null };
+			}
+			if (selection && !selection.empty) {
+				selection = adapter?.selectionInfo() ?? null;
+			}
+		};
+		const scrollOwner = canvas?.closest<HTMLElement>('[data-flow-scroll-owner]') ?? null;
+		scrollOwner?.addEventListener('scroll', onScroll, { passive: true });
+		window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 		return () => {
+			scrollOwner?.removeEventListener('scroll', onScroll);
+			window.removeEventListener('scroll', onScroll, { capture: true });
+			hoverRafId = cancelFrame(hoverRafId);
+			toolsRafId = cancelFrame(toolsRafId);
+			handleRafId = cancelFrame(handleRafId);
 			editorHost?.removeEventListener('focusin', showSelectedBlockHandle);
 			unsubscribe?.();
 			const saved = adapter?.getSelection();
-			if (saved) rememberEditorSelection(doc, saved);
+			if (saved) rememberEditorSelection(currentDoc, saved);
 			void adapter?.destroy();
 		};
 	});
@@ -575,9 +677,12 @@
 	});
 
 	onDestroy(() => {
+		hoverRafId = cancelFrame(hoverRafId);
+		toolsRafId = cancelFrame(toolsRafId);
+		handleRafId = cancelFrame(handleRafId);
 		cancelPointerDrag();
 		const saved = adapter?.getSelection();
-		if (saved) rememberEditorSelection(doc, saved);
+		if (saved && mountedDoc) rememberEditorSelection(mountedDoc, saved);
 		void adapter?.destroy();
 	});
 
@@ -782,14 +887,31 @@
 				(block): block is HTMLElement => block instanceof HTMLElement && block.contains(target)
 			) ??
 			null;
-		const pos = element?.dataset.blockId
-			? adapter.positionForBlock(element.dataset.blockId)
-			: adapter.posAtClientPoint(event.clientX, event.clientY);
-		if (pos == null) hoverHandle = null;
-		else showBlockHandle(pos, element, event.clientY);
+		// Early-return immediately when hovering the same block element with an active handle.
+		if (element !== null && element === lastHoverElement && hoverHandle !== null) return;
+		lastHoverElement = element;
+		const clientX = event.clientX;
+		const clientY = event.clientY;
+		const update = () => {
+			hoverRafId = null;
+			if (!adapter || pointerDrag || blockMenu || addTarget) return;
+			const pos = element?.dataset.blockId
+				? adapter.positionForBlock(element.dataset.blockId)
+				: adapter.posAtClientPoint(clientX, clientY);
+			if (pos == null) hoverHandle = null;
+			else showBlockHandle(pos, element, clientY);
+		};
+		if (typeof requestAnimationFrame !== 'function') {
+			update();
+			return;
+		}
+		hoverRafId = cancelFrame(hoverRafId);
+		hoverRafId = requestAnimationFrame(update);
 	}
 
 	function onHostMouseLeave(): void {
+		lastHoverElement = null;
+		hoverRafId = cancelFrame(hoverRafId);
 		if (pointerDrag || blockMenu || addTarget) return;
 		if (host?.contains(document.activeElement)) showSelectedBlockHandle();
 		else hoverHandle = null;
@@ -1142,6 +1264,69 @@
 	{/if}
 
 	{#if blockMenu && !readOnly}
+		{@const editActions = [
+			{
+				action: 'select',
+				icon: CheckSquare,
+				label: $t(blockActionKeys['select'] ?? 'flow.block.select')
+			},
+			{ action: 'copy', icon: Copy, label: $t(blockActionKeys['copy'] ?? 'flow.block.copy') },
+			{ action: 'cut', icon: Scissors, label: $t('flow.canvas.cutBlock') },
+			{
+				action: 'duplicate',
+				icon: CopyPlus,
+				label: $t(blockActionKeys['duplicate'] ?? 'flow.block.duplicate')
+			},
+			{ action: 'paste plain text', icon: ClipboardType, label: $t('flow.canvas.plainPasteMode') },
+			{
+				action: 'delete',
+				icon: Trash2,
+				label: $t(blockActionKeys['delete'] ?? 'flow.block.delete'),
+				destructive: true
+			}
+		]}
+		{@const insertActions = [
+			{ action: 'add image', icon: ImagePlus, label: $t('flow.body.addImage') },
+			{ action: 'add file', icon: Paperclip, label: $t('flow.body.addFile') },
+			{ action: 'new child page', icon: FilePlus2, label: $t('flow.body.newChild') },
+			{ action: 'link page', icon: Link2, label: $t('flow.body.linkPage') }
+		]}
+		{@const arrangeActions = [
+			{
+				action: 'move up',
+				icon: ArrowUp,
+				label: $t(blockActionKeys['move up'] ?? 'flow.block.moveUp')
+			},
+			{
+				action: 'move down',
+				icon: ArrowDown,
+				label: $t(blockActionKeys['move down'] ?? 'flow.block.moveDown')
+			},
+			{ action: 'nest', icon: IndentIncrease, label: $t('flow.block.nest') },
+			{ action: 'outdent', icon: IndentDecrease, label: $t('flow.block.outdent') },
+			...(onShareBlock
+				? [{ action: 'share block', icon: Share2, label: $t('flow.shared.shareBlock') }]
+				: []),
+			...(onTransferBlock
+				? [
+						...(canMoveToPage
+							? [
+									{
+										action: 'move to page',
+										icon: FolderInput,
+										label: $t('flow.transfer.moveToPage')
+									}
+								]
+							: []),
+						{ action: 'copy to page', icon: FileOutput, label: $t('flow.transfer.copyToPage') }
+					]
+				: [])
+		]}
+		{@const blockMenuSections = [
+			{ key: 'edit', title: $t('uxWork.flow.blockMenuEdit'), items: editActions },
+			{ key: 'insert', title: $t('uxWork.flow.blockMenuInsert'), items: insertActions },
+			{ key: 'arrange', title: $t('uxWork.flow.blockMenuArrange'), items: arrangeActions }
+		]}
 		<div
 			bind:this={menuElement}
 			role="menu"
@@ -1150,72 +1335,65 @@
 			onkeydown={onMenuKeyDown}
 			tabindex="-1"
 		>
-			<p class="px-3 py-2 text-meta text-fg-muted">{$t('flow.canvas.cutShareNotice')}</p>
-			{#each [...(onShareBlock ? ['share block'] : []), ...(onTransferBlock ? [...(canMoveToPage ? ['move to page'] : []), 'copy to page'] : []), 'select', 'copy', 'cut', 'duplicate', 'move up', 'move down', 'nest', 'outdent', 'paste plain text', 'add image', 'add file', 'new child page', 'link page', 'delete'] as action (action)}
-				<button
-					type="button"
-					role="menuitem"
-					tabindex="-1"
-					class={`${menuItemClass} capitalize`}
-					onclick={() => {
-						if (blockMenu && (action === 'move to page' || action === 'copy to page')) {
-							const id = blockMenuId;
-							if (id && adapter?.positionForBlock(id) != null)
-								onTransferBlock?.(id, action === 'move to page' ? 'move' : 'copy');
-						} else if (blockMenu && action === 'share block') {
-							const id = blockMenuId;
-							if (id && adapter?.positionForBlock(id) !== null) onShareBlock?.(id);
-						} else if (blockMenu && action === 'move up') adapter?.moveBlockStep(blockMenu.pos, -1);
-						else if (blockMenu && action === 'move down') adapter?.moveBlockStep(blockMenu.pos, 1);
-						else if (blockMenu && action === 'nest') adapter?.adjustIndentAtPos(blockMenu.pos, 1);
-						else if (blockMenu && action === 'outdent')
-							adapter?.adjustIndentAtPos(blockMenu.pos, -1);
-						else if (action === 'paste plain text') adapter?.togglePlainPaste();
-						else if (
-							blockMenu &&
-							['add image', 'add file', 'new child page', 'link page'].includes(action)
-						) {
-							const id = adapter?.blockIdAtPos(blockMenu.pos);
-							if (id)
-								openBody(
-									action === 'add image'
-										? 'image'
-										: action === 'add file'
-											? 'attachment'
-											: action === 'new child page'
-												? 'child'
-												: 'link',
-									{ blockId: id, side: 'after' }
-								);
-						} else if (blockMenu)
-							adapter?.blockAction(
-								blockMenu.pos,
-								action as 'select' | 'copy' | 'cut' | 'duplicate' | 'delete'
-							);
-						closeMenu();
-					}}
-					>{#if action === 'nest'}{$t('flow.block.nest')}{:else if action === 'outdent'}{$t(
-							'flow.block.outdent'
-						)}{:else}{action === 'move to page'
-							? $t('flow.transfer.moveToPage')
-							: action === 'copy to page'
-								? $t('flow.transfer.copyToPage')
-								: action === 'share block'
-									? $t('flow.shared.shareBlock')
-									: action === 'cut'
-										? $t('flow.canvas.cutBlock')
-										: action === 'paste plain text'
-											? $t('flow.canvas.plainPasteMode')
-											: action === 'add image'
-												? $t('flow.body.addImage')
+			{#each blockMenuSections as section, sIdx (section.key)}
+				<div class={sIdx > 0 ? 'mt-1 border-t border-line pt-1' : ''}>
+					<p class="px-3 py-1 text-caption font-semibold text-fg-muted" role="presentation">
+						{section.title}
+					</p>
+					{#each section.items as entry (entry.action)}
+						{@const EntryIcon = entry.icon}
+						<button
+							type="button"
+							role="menuitem"
+							tabindex="-1"
+							class={`${menuItemClass} flex items-center gap-2 ${'destructive' in entry && entry.destructive ? 'text-danger' : ''}`}
+							onclick={() => {
+								const action = entry.action;
+								if (blockMenu && (action === 'move to page' || action === 'copy to page')) {
+									const id = blockMenuId;
+									if (id && adapter?.positionForBlock(id) != null)
+										onTransferBlock?.(id, action === 'move to page' ? 'move' : 'copy');
+								} else if (blockMenu && action === 'share block') {
+									const id = blockMenuId;
+									if (id && adapter?.positionForBlock(id) !== null) onShareBlock?.(id);
+								} else if (blockMenu && action === 'move up')
+									adapter?.moveBlockStep(blockMenu.pos, -1);
+								else if (blockMenu && action === 'move down')
+									adapter?.moveBlockStep(blockMenu.pos, 1);
+								else if (blockMenu && action === 'nest')
+									adapter?.adjustIndentAtPos(blockMenu.pos, 1);
+								else if (blockMenu && action === 'outdent')
+									adapter?.adjustIndentAtPos(blockMenu.pos, -1);
+								else if (action === 'paste plain text') adapter?.togglePlainPaste();
+								else if (
+									blockMenu &&
+									['add image', 'add file', 'new child page', 'link page'].includes(action)
+								) {
+									const id = adapter?.blockIdAtPos(blockMenu.pos);
+									if (id)
+										openBody(
+											action === 'add image'
+												? 'image'
 												: action === 'add file'
-													? $t('flow.body.addFile')
+													? 'attachment'
 													: action === 'new child page'
-														? $t('flow.body.newChild')
-														: action === 'link page'
-															? $t('flow.body.linkPage')
-															: $t(blockActionKeys[action] ?? 'flow.block.select')}{/if}</button
-				>
+														? 'child'
+														: 'link',
+											{ blockId: id, side: 'after' }
+										);
+								} else if (blockMenu)
+									adapter?.blockAction(
+										blockMenu.pos,
+										action as 'select' | 'copy' | 'cut' | 'duplicate' | 'delete'
+									);
+								closeMenu();
+							}}
+						>
+							<EntryIcon size={14} class="shrink-0 opacity-75" aria-hidden="true" />
+							<span>{entry.label}</span>
+						</button>
+					{/each}
+				</div>
 			{/each}
 		</div>
 	{/if}
@@ -1231,7 +1409,7 @@
 			{#each markIcons as [mark, Mark] (mark)}
 				<button
 					type="button"
-					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-label hover:bg-surface"
+					class="grid min-h-6 min-w-6 place-items-center rounded px-2 py-1 text-label text-fg-muted hover:bg-surface hover:text-fg aria-pressed:bg-selected aria-pressed:text-fg"
 					aria-label={$t(markLabelKeys[mark])}
 					aria-pressed={selection.marks.includes(mark)}
 					onmousedown={(event) => event.preventDefault()}
@@ -1242,7 +1420,8 @@
 			<button
 				type="button"
 				aria-label={$t('flow.shared.link')}
-				class="rounded px-2 py-1 text-label hover:bg-surface"
+				aria-pressed={Boolean(selection.linkHref) || linkOpen}
+				class="rounded px-2 py-1 text-label text-fg-muted hover:bg-surface hover:text-fg aria-pressed:bg-selected aria-pressed:text-fg"
 				onmousedown={(event) => event.preventDefault()}
 				onclick={() => {
 					linkOpen = !linkOpen;
@@ -1257,7 +1436,7 @@
 						event.preventDefault();
 						if (adapter?.setLink(linkHref)) {
 							linkOpen = false;
-						} else linkError = 'Enter a safe web, email or page address';
+						} else linkError = $t('uxWork.flow.invalidLinkUrl');
 					}}
 				>
 					<input
@@ -1265,6 +1444,14 @@
 						bind:value={linkHref}
 						placeholder="https://"
 						class="w-44 rounded border px-2 py-1 text-label"
+						onkeydown={(event) => {
+							if (event.key === 'Escape') {
+								event.preventDefault();
+								event.stopPropagation();
+								linkOpen = false;
+								linkError = '';
+							}
+						}}
 					/>
 					<button type="submit" class="px-2 text-label">{$t('flow.shared.applyLink')}</button>
 					<button
@@ -1294,14 +1481,14 @@
 			{readOnly}
 			bookmark={() => adapter?.bodyBookmark(true) ?? null}
 		/>{/if}
-	<FlowPageBlocks bind:this={pageBlocks} {doc} {scopeId} {objectId} {readOnly} />
+	<FlowPageBlocks bind:this={pageBlocks} {doc} {scopeId} {workspaceId} {objectId} {readOnly} />
 
 	{#if commandAnchor && (addTarget || slashMenu.active) && !readOnly}
 		<div
 			bind:this={insertMenu}
 			data-flow-command-popup
 			class="fixed z-50 w-72 max-w-[calc(100vw-1rem)] rounded-float border border-overlay-line bg-overlay shadow-overlay"
-			style={`left: ${Math.max(8, Math.min(commandAnchor.left, window.innerWidth - 296))}px; top: ${Math.max(8, Math.min(commandAnchor.top + 4, window.innerHeight - 330))}px`}
+			style={commandPopupStyle(commandAnchor)}
 		>
 			{#if addTarget}
 				<div class="px-3 pt-2 text-meta font-medium text-fg-muted">
@@ -1377,6 +1564,8 @@
 							<button
 								type="button"
 								class="block w-full px-3 py-1.5 text-left text-label text-fg hover:bg-surface"
+								class:bg-surface={activeOption ===
+									filteredOptions.length + filteredBody.length + index}
 								onclick={() => pickBridge(option)}
 								id={`${commandListId}-${filteredOptions.length + filteredBody.length + index}`}
 								tabindex="-1"

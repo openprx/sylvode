@@ -5,11 +5,19 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { t } from 'svelte-i18n';
-	import { issuesApi } from '#lib/api/issues.js';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
+	import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+	import { issuesApi, type IssuePriority } from '#lib/api/issues.js';
 	import type { Sprint } from '#lib/api/sprints.js';
 	import type { WorkspaceMember } from '#lib/api/workspaces.js';
 	import type { WorkflowStateDef } from '#lib/api/workflows.js';
 	import { workflowStateLabel } from '#lib/utils/workflow-state.js';
+	import { directoryName } from '#lib/people/display.js';
+	import Badge from '#lib/components/Badge.svelte';
+	import Avatar from '#lib/components/Avatar.svelte';
+	import Tag from '#lib/components/Tag.svelte';
+	import BotIcon from '#lib/components/BotIcon.svelte';
 	import Button from '#lib/ui/button/Button.svelte';
 	import Select from '#lib/ui/select/Select.svelte';
 	import StateBlock from '#lib/ui/state-block/StateBlock.svelte';
@@ -58,8 +66,21 @@
 		priority = $state<string | null>(null),
 		target = $state<string | null>(null);
 	let dragging = $state<{ item: CycleItem; source: 'member' | 'backlog' } | null>(null);
+	let dropColumn = $state<string | null>(null);
 	const selected = new SvelteSet<string>();
 	const controller = new AbortController();
+
+	const peopleMap = $derived.by(() => {
+		const map: Record<string, { name: string; isBot: boolean }> = {};
+		for (const person of people) {
+			map[person.user_id] = {
+				name: directoryName(person, $t),
+				isBot: person.entity_type === 'bot'
+			};
+		}
+		return map;
+	});
+
 	const filtered = $derived(
 		board.members.filter(
 			(i) =>
@@ -93,6 +114,23 @@
 			.map((s) => ({ label: s.name, value: s.id }))
 	);
 	const reason = (e: unknown) => String(e instanceof Error ? e.message : e);
+
+	function priorityBarClass(value: string): string {
+		const classes: Record<string, string> = {
+			low: 'bg-control',
+			medium: 'bg-fg-muted',
+			high: 'bg-warning',
+			urgent: 'bg-danger'
+		};
+		return classes[value] ?? 'bg-fg-muted';
+	}
+
+	function priorityValue(value: string): IssuePriority {
+		if (value === 'low' || value === 'medium' || value === 'high' || value === 'urgent') {
+			return value;
+		}
+		return 'medium';
+	}
 
 	async function load() {
 		loading = true;
@@ -167,6 +205,39 @@
 			busy = false;
 		}
 	}
+
+	async function addFromBacklogToState(item: CycleItem, targetState: string) {
+		if (busy || backlogBusy || !open) return;
+		busy = true;
+		const movedItem = item.state === targetState ? item : { ...item, state: targetState };
+		try {
+			await changeMembership(
+				board,
+				cycle.id,
+				[movedItem],
+				'add',
+				(next) => (board = next),
+				async () => {
+					await writeMembership(cycle.id, [item.id], 'add');
+					if (item.state !== targetState) {
+						assertSuccess(await issuesApi.update(item.id, { status: targetState }));
+					}
+				}
+			);
+			selected.delete(item.id);
+		} catch (e) {
+			toast.error(reason(e));
+		} finally {
+			const updated = onchange();
+			if (!controller.signal.aborted) {
+				await Promise.all([load(), backlogOpen ? loadBacklog() : Promise.resolve()]);
+				if (!backlogOpen) backlogReady = false;
+			}
+			await updated;
+			busy = false;
+		}
+	}
+
 	async function setState(item: CycleItem, state: string) {
 		if (!open || busy || backlogBusy || state === item.state) return;
 		busy = true;
@@ -191,10 +262,11 @@
 	}
 	function drop(event: DragEvent, state: string) {
 		event.preventDefault();
+		dropColumn = null;
 		const drag = dragging;
 		dragging = null;
 		if (!drag) return;
-		if (drag.source === 'backlog') void membership([drag.item], 'add');
+		if (drag.source === 'backlog') void addFromBacklogToState(drag.item, state);
 		else void setState(drag.item, state);
 	}
 	function toggleBacklog() {
@@ -203,17 +275,18 @@
 	}
 </script>
 
-{#snippet issueLink(item: CycleItem)}
+{#snippet backlogLink(item: CycleItem)}
 	<a
-		class="min-w-0 flex-1 truncate text-primary"
+		class="min-w-0 flex-1 truncate text-support text-fg hover:underline"
 		title={item.identifier + ' · ' + item.title}
 		href={resolve('/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]', {
 			workspaceId: workspace,
 			projectId: cycle.project_id,
 			issueId: item.id
-		})}><span class="text-fg-muted">{item.identifier}</span> {item.title}</a
+		})}><span class="font-mono text-meta text-fg-muted">{item.identifier}</span> {item.title}</a
 	>
 {/snippet}
+
 {#if loading && !busy}<Skeleton label={$t('cycles.loading')} />
 {:else if error}<StateBlock kind="loadFailed" message={error} action={{ run: load }} />
 {:else}
@@ -226,7 +299,7 @@
 				allowEmpty
 				options={people.map((p) => ({
 					value: p.user_id,
-					label: p.name || p.email || $t('cyclePage.unnamed')
+					label: directoryName(p, $t)
 				}))}
 			/>
 			<Select
@@ -246,13 +319,22 @@
 					label: $t('issue.' + p)
 				}))}
 			/>
-			{#if open}<Button aria-expanded={backlogOpen} disabled={busy} onclick={toggleBacklog}
-					>{$t('cyclePage.backlog')}</Button
-				>{/if}
+			{#if open}
+				<Button
+					variant={backlogOpen ? 'secondary' : 'primary'}
+					aria-expanded={backlogOpen}
+					disabled={busy}
+					onclick={toggleBacklog}
+				>
+					<Plus class="h-3.5 w-3.5" aria-hidden={true} />
+					{$t('uxWork.cycles.addFromBacklog')}
+				</Button>
+			{/if}
 		</div>
+
 		{#if open && checked.length}
-			<div class="flex flex-wrap items-end gap-2 rounded-sm bg-surface p-2">
-				<span aria-live="polite"
+			<div class="flex flex-wrap items-end gap-2 rounded-control border border-line bg-surface p-2">
+				<span aria-live="polite" class="text-support font-medium text-fg"
 					>{$t('cyclePage.selected', { values: { count: checked.length } })}</span
 				>
 				<Button disabled={busy || backlogBusy} onclick={() => membership(checked, 'remove')}
@@ -269,83 +351,201 @@
 					disabled={!target || busy || backlogBusy}
 					onclick={() => membership(checked, 'move')}>{$t('cyclePage.move')}</Button
 				>
-			</div>{/if}
+			</div>
+		{/if}
+
 		<div class="board" class:with-backlog={backlogOpen}>
-			<div class="columns">
+			<div class="flex items-start gap-3 overflow-x-auto pb-2">
 				{#each groups as group (group.state.key)}
 					<!-- svelte-ignore a11y_no_static_element_interactions (All drop actions have button or select equivalents.) -->
 					<section
-						class="column"
+						class={`min-w-[236px] max-w-[320px] flex-1 shrink-0 rounded-card border p-3 transition-colors ${
+							dropColumn === group.state.key ? 'border-fg bg-surface' : 'border-line bg-surface'
+						}`}
 						ondragover={(e) => {
-							if (dragging) e.preventDefault();
+							if (dragging) {
+								e.preventDefault();
+								dropColumn = group.state.key;
+							}
+						}}
+						ondragleave={(e) => {
+							const current = e.currentTarget;
+							const related = e.relatedTarget;
+							if (
+								current instanceof HTMLElement &&
+								related instanceof Node &&
+								current.contains(related)
+							) {
+								return;
+							}
+							if (dropColumn === group.state.key) dropColumn = null;
 						}}
 						ondrop={(e) => drop(e, group.state.key)}
 					>
-						<h3>
-							{workflowStateLabel(group.state, $t)}
-							<span class="text-fg-muted">{group.items.length}</span>
-						</h3>
+						<div class="mb-3 flex items-center justify-between">
+							<h3 class="text-support font-semibold text-fg">
+								{workflowStateLabel(group.state, $t)}
+							</h3>
+							<span class="rounded-full bg-raised px-2 py-0.5 text-meta font-medium text-fg-muted">
+								{group.items.length}
+							</span>
+						</div>
+
 						{#if group.items.length}
-							<WindowList
-								items={group.items}
-								label={workflowStateLabel(group.state, $t)}
-								rowHeight={open ? 76 : 48}
-							>
-								{#snippet row(item)}
+							<div class="max-h-[34rem] space-y-2.5 overflow-y-auto pr-0.5">
+								{#each group.items as item (item.id)}
+									{@const person = item.assignee_id ? peopleMap[item.assignee_id] : null}
 									<div
 										role="group"
-										class="grid w-full min-w-0 gap-1"
 										draggable={open && !busy}
 										ondragstart={(e) => startDrag(e, item, 'member')}
-										ondragend={() => (dragging = null)}
+										ondragend={() => {
+											dragging = null;
+											dropColumn = null;
+										}}
+										class={`group relative overflow-hidden rounded-control border border-line bg-raised p-3 transition hover:border-line-strong ${
+											dragging?.item.id === item.id ? 'opacity-50' : ''
+										}`}
 									>
-										<div class="flex items-center gap-2">
-											{#if open}<input
-													type="checkbox"
-													aria-label={$t('cyclePage.selectItem', { values: { name: item.title } })}
-													disabled={busy}
-													checked={selected.has(item.id)}
-													onchange={(e) =>
-														e.currentTarget.checked
-															? selected.add(item.id)
-															: selected.delete(item.id)}
-												/>{/if}{@render issueLink(item)}
+										<div
+											class={`absolute inset-y-0 left-0 w-1 ${priorityBarClass(item.priority)}`}
+										></div>
+										<div class="ml-2 space-y-2">
+											<div class="flex items-start gap-2">
+												{#if open}
+													<input
+														type="checkbox"
+														class="mt-1 shrink-0"
+														aria-label={$t('cyclePage.selectItem', {
+															values: { name: item.title }
+														})}
+														disabled={busy}
+														checked={selected.has(item.id)}
+														onchange={(e) =>
+															e.currentTarget.checked
+																? selected.add(item.id)
+																: selected.delete(item.id)}
+													/>
+												{/if}
+												<a
+													class="line-clamp-2 min-w-0 flex-1 text-support font-medium text-fg hover:underline"
+													title={item.identifier + ' · ' + item.title}
+													href={resolve(
+														'/(app)/workspace/[workspaceId]/projects/[projectId]/issues/[issueId]',
+														{
+															workspaceId: workspace,
+															projectId: cycle.project_id,
+															issueId: item.id
+														}
+													)}
+												>
+													{item.title}
+												</a>
+											</div>
+
+											{#if item.labels?.length}
+												<div class="flex flex-wrap gap-1">
+													{#each item.labels as lbl (lbl.id)}
+														<Tag label={lbl.name} color={lbl.color} />
+													{/each}
+												</div>
+											{/if}
+
+											<div class="flex items-center justify-between gap-2">
+												<div class="flex items-center gap-1.5">
+													<Badge kind="priority" value={priorityValue(item.priority)} />
+													<span class="font-mono text-meta text-fg-muted">{item.identifier}</span>
+												</div>
+												<div class="flex items-center gap-1.5">
+													{#if open && options.length > 1}
+														<label
+															class="relative inline-flex items-center gap-1 rounded-control border border-line bg-surface px-1.5 py-0.5 text-caption text-fg-muted opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 focus-within:border-fg focus-within:opacity-100 pointer-coarse:opacity-100"
+														>
+															<ArrowRightLeft class="h-3 w-3 shrink-0" aria-hidden={true} />
+															<span>{$t('uxWork.cycles.move')}</span>
+															<select
+																class="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+																aria-label={$t('cyclePage.changeState', {
+																	values: { name: item.title }
+																})}
+																disabled={busy || backlogBusy}
+																value={item.state}
+																onchange={(e) => {
+																	const next = e.currentTarget.value;
+																	e.currentTarget.value = item.state;
+																	void setState(item, next);
+																}}
+															>
+																{#if !options.some((o) => o.value === item.state)}
+																	<option value={item.state}
+																		>{workflowStateLabel({ key: item.state }, $t)}</option
+																	>
+																{/if}
+																{#each options as opt (opt.value)}
+																	<option value={opt.value}>{opt.label}</option>
+																{/each}
+															</select>
+														</label>
+													{/if}
+													{#if person}
+														<div class="flex items-center gap-1" title={person.name}>
+															<Avatar name={person.name} size="sm" />
+															{#if person.isBot}
+																<BotIcon
+																	class="h-3.5 w-3.5 text-fg-muted"
+																	title={$t('admin.botBadge')}
+																/>
+															{/if}
+														</div>
+													{/if}
+												</div>
+											</div>
 										</div>
-										{#if open}<select
-												class="w-full rounded-sm border border-input bg-field"
-												aria-label={$t('cyclePage.changeState', { values: { name: item.title } })}
-												disabled={busy || backlogBusy}
-												value={item.state}
-												onchange={(e) => {
-													const next = e.currentTarget.value;
-													e.currentTarget.value = item.state;
-													void setState(item, next);
-												}}
-											>
-												{#if !options.some((o) => o.value === item.state)}<option value={item.state}
-														>{item.state}</option
-													>{/if}
-												{#each options as opt (opt.value)}<option value={opt.value}
-														>{opt.label}</option
-													>{/each}
-											</select>{/if}
 									</div>
-								{/snippet}
-							</WindowList>
-						{:else}<p class="px-2 text-fg-muted">{$t('cyclePage.none')}</p>{/if}
+								{/each}
+							</div>
+						{:else}
+							<div
+								class="rounded-control border border-dashed border-input bg-raised p-4 text-center text-support text-fg-muted"
+							>
+								{$t('cyclePage.none')}
+							</div>
+						{/if}
 					</section>
 				{/each}
-				{#if unknown.length}<section class="column">
-						<h3>{$t('cyclePage.unknown')}</h3>
-						<WindowList items={unknown} label={$t('cyclePage.unknown')}
-							>{#snippet row(item)}{@render issueLink(item)}{/snippet}</WindowList
-						>
-					</section>{/if}
+
+				{#if unknown.length > 0}
+					<section class="w-72 shrink-0 rounded-card border border-line bg-surface p-3">
+						<div class="mb-3 flex items-center justify-between">
+							<h3 class="text-support font-semibold text-fg">{$t('cyclePage.unknown')}</h3>
+							<span class="rounded-full bg-raised px-2 py-0.5 text-meta font-medium text-fg-muted">
+								{unknown.length}
+							</span>
+						</div>
+						<WindowList items={unknown} label={$t('cyclePage.unknown')}>
+							{#snippet row(item)}{@render backlogLink(item)}{/snippet}
+						</WindowList>
+					</section>
+				{/if}
 			</div>
-			{#if backlogOpen}<aside class="column">
-					<h3>{$t('cyclePage.backlog')}</h3>
+
+			{#if backlogOpen}
+				<aside class="rounded-card border border-line bg-raised p-3">
+					<div class="mb-2 flex items-center justify-between gap-2">
+						<h3 class="text-support font-semibold text-fg">
+							{$t('uxWork.cycles.backlogPoolTitle')}
+						</h3>
+						<button
+							type="button"
+							class="inline-flex h-7 w-7 items-center justify-center rounded-control text-fg-muted hover:bg-surface hover:text-fg"
+							aria-label={$t('common.close')}
+							onclick={() => (backlogOpen = false)}
+						>
+							<X class="h-4 w-4" aria-hidden={true} />
+						</button>
+					</div>
 					<input
-						class="mx-2 rounded-sm border border-input bg-field p-1"
+						class="mb-2 w-full rounded-control border border-input bg-field px-2.5 py-1.5 text-label text-fg"
 						type="search"
 						aria-label={$t('cyclePage.search')}
 						placeholder={$t('cyclePage.search')}
@@ -357,25 +557,34 @@
 							message={backlogError}
 							action={{ run: loadBacklog }}
 						/>
-					{:else if matches.length}<WindowList items={matches} label={$t('cyclePage.backlog')}
-							>{#snippet row(item)}
+					{:else if matches.length}<WindowList
+							items={matches}
+							label={$t('uxWork.cycles.backlogPoolTitle')}
+						>
+							{#snippet row(item)}
 								<div
 									role="group"
 									class="flex w-full items-center gap-2"
 									draggable={!busy}
 									ondragstart={(e) => startDrag(e, item, 'backlog')}
-									ondragend={() => (dragging = null)}
+									ondragend={() => {
+										dragging = null;
+										dropColumn = null;
+									}}
 								>
-									{@render issueLink(item)}<Button
+									{@render backlogLink(item)}
+									<Button
 										size="sm"
 										disabled={busy}
 										aria-label={$t('cyclePage.addItem', { values: { name: item.title } })}
 										onclick={() => membership([item], 'add')}>{$t('cyclePage.add')}</Button
 									>
-								</div>{/snippet}</WindowList
-						>
-					{:else}<p class="px-2 text-fg-muted">{$t('issue.noMatched')}</p>{/if}
-				</aside>{/if}
+								</div>
+							{/snippet}
+						</WindowList>
+					{:else}<p class="px-2 py-3 text-support text-fg-muted">{$t('issue.noMatched')}</p>{/if}
+				</aside>
+			{/if}
 		</div>
 	</div>
 {/if}
@@ -387,35 +596,12 @@
 		align-items: start;
 		min-width: 0;
 	}
-	.columns {
-		display: grid;
-		grid-auto-flow: column;
-		grid-auto-columns: minmax(13rem, 1fr);
-		overflow-x: auto;
-		gap: var(--rf-space-2);
-		align-items: start;
-	}
-	.column {
-		min-width: 0;
-		min-height: 6rem;
-		padding-block: var(--rf-space-2);
-		border: 1px solid var(--rf-line);
-		border-radius: var(--rf-radius-sm);
-	}
-	h3 {
-		padding: var(--rf-space-2);
-		font-weight: var(--rf-weight-semibold);
-	}
 	@media (min-width: 900px) {
 		.with-backlog {
-			grid-template-columns: minmax(0, 1fr) minmax(12rem, 26%);
+			grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
 		}
 	}
 	@media (max-width: 639px) {
-		.columns {
-			grid-auto-flow: row;
-			grid-template-columns: minmax(0, 1fr);
-		}
 		.board aside {
 			grid-row: 1;
 		}

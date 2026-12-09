@@ -11,6 +11,7 @@
 		OPERATION_NAME_KEYS,
 		RECEIPT_MODE_KEYS,
 		RECEIPT_SCOPE_KEYS,
+		RECEIPT_STATUS_KEYS,
 		receiptChanges,
 		receiptMode,
 		receiptRows,
@@ -134,7 +135,11 @@
 			</dd>
 		{/if}
 		<dt class="text-fg-muted">{$t('flow.operations.receipt.status')}</dt>
-		<dd class="font-mono">{receipt.status}</dd>
+		<dd data-status={receipt.status}>
+			{RECEIPT_STATUS_KEYS[receipt.status]
+				? $t(RECEIPT_STATUS_KEYS[receipt.status])
+				: receipt.status}
+		</dd>
 		<dt class="text-fg-muted">{$t('flow.operations.receipt.expectedHead')}</dt>
 		<dd class="font-mono">{receipt.expected_head_seq}</dd>
 		{#if typeof receipt.observed_head_seq === 'number'}

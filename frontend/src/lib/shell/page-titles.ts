@@ -60,6 +60,7 @@ const RULES: readonly TitleRule[] = [
 	rule(/^\/workspace\/[^/]+\/connections$/, 'pageTitle.workspaceConnections'),
 	rule(/^\/workspace\/[^/]+\/workflows$/, 'pageTitle.workspaceWorkflows'),
 	rule(/^\/workspace\/[^/]+\/market$/, 'market.marketTitle'),
+	rule(/^\/workspace\/[^/]+\/spaces$/, 'spaces.pageTitle'),
 	rule(/^\/workspace\/[^/]+\/milestones$/, 'milestones.pageTitle.list'),
 	rule(/^\/workspace\/[^/]+\/milestones\/[^/]+$/, 'milestones.pageTitle.detail'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/issues\/[^/]+$/, 'pageTitle.issueDetail'),
@@ -70,7 +71,8 @@ const RULES: readonly TitleRule[] = [
 		/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/plugins\/creator$/,
 		'plugins.creator.title'
 	),
-	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings(\/plugins)?$/, 'plugins.projectSettings'),
+	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/plugins$/, 'plugins.projectSettings'),
+	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings$/, 'uxP4.projectSettings.pageTitle'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/execution$/, 'execution.connection.title'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/inbound-sources$/, 'inbound.sources.title'),
 	rule(/^\/workspace\/[^/]+\/projects\/[^/]+\/settings\/alert-rules$/, 'inbound.rules.title'),
