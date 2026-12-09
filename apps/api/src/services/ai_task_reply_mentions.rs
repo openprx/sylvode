@@ -9,6 +9,7 @@
 //! the same way a comment does, and a dispatch failure leaves the ending in place.
 
 use sea_orm::{ConnectionTrait, DbBackend, FromQueryResult, Statement};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
@@ -196,12 +197,29 @@ struct TypeRow {
     type_key: Option<String>,
 }
 
+/// Per-bot task dispatch outcome for a comment or task-reply mention.
+///
+/// Project-read and runner-connection permission skips are omitted so project scope is never
+/// revealed as an oracle to callers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MentionTaskDispatch {
+    pub bot_id: Uuid,
+    /// `"queued"`, `"duplicate"`, or `"refused"`.
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+}
+
 /// Outcome of dispatching bot mentions after a comment commits.
 #[derive(Debug, Default)]
 pub struct MentionDispatchResult {
     /// Bots handled by task dispatch (including chain-refused ones so webhooks do not start a
     /// second task for them).
     pub task_bots: Vec<Uuid>,
+    /// Per-bot structured dispatch outcomes (`queued` with `task_id`, `duplicate`, or `refused`).
+    pub mention_tasks: Vec<MentionTaskDispatch>,
     /// Non-fatal caller-facing warnings (currently only chain-guard refusals; permission blocks
     /// stay silent so project scope is not leaked).
     pub warnings: Vec<String>,
@@ -279,13 +297,37 @@ pub async fn dispatch_mentions<C: ConnectionTrait>(
             Some(cause) => dispatch_ai_task_caused_by(db, input, *cause).await?,
             None => dispatch_ai_task(db, input).await?,
         };
-        if let DispatchOutcome::ChainRefused(refusal) = outcome {
-            tracing::info!(%comment_id, %bot_id, reason = refusal.code(), "mention queued no task");
-            result.warnings.push(format!(
-                "mention of bot {bot_id} did not queue a task ({}): {}",
-                refusal.code(),
-                refusal.message()
-            ));
+        match outcome {
+            DispatchOutcome::Created(task) => {
+                result.mention_tasks.push(MentionTaskDispatch {
+                    bot_id,
+                    status: "queued",
+                    task_id: Some(task.id),
+                    reason: None,
+                });
+            }
+            DispatchOutcome::Duplicate => {
+                result.mention_tasks.push(MentionTaskDispatch {
+                    bot_id,
+                    status: "duplicate",
+                    task_id: None,
+                    reason: None,
+                });
+            }
+            DispatchOutcome::ChainRefused(refusal) => {
+                tracing::info!(%comment_id, %bot_id, reason = refusal.code(), "mention queued no task");
+                result.mention_tasks.push(MentionTaskDispatch {
+                    bot_id,
+                    status: "refused",
+                    task_id: None,
+                    reason: Some(refusal.code()),
+                });
+                result.warnings.push(format!(
+                    "mention of bot {bot_id} did not queue a task ({}): {}",
+                    refusal.code(),
+                    refusal.message()
+                ));
+            }
         }
     }
     Ok(result)
