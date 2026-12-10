@@ -138,7 +138,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "collab-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "flow-loro-bench"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "collab-core",
@@ -2593,7 +2593,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcp-server"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "api",
@@ -3103,7 +3103,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "jsonwebtoken",
  "lettre",
@@ -4522,7 +4522,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sv-credential"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_path_to_error",
@@ -4532,7 +4532,7 @@ dependencies = [
 
 [[package]]
 name = "sv-index"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -4548,7 +4548,7 @@ dependencies = [
 
 [[package]]
 name = "sv-layout"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -4559,7 +4559,7 @@ dependencies = [
 
 [[package]]
 name = "sv-package"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "ring",
@@ -4574,7 +4574,7 @@ dependencies = [
 
 [[package]]
 name = "sv-rules"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cel",
  "regex",
@@ -4585,11 +4585,11 @@ dependencies = [
 
 [[package]]
 name = "sv-service"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "sylvode-prereq"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "reqwest",
  "semver",
@@ -4601,7 +4601,7 @@ dependencies = [
 
 [[package]]
 name = "sylvode-runner"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -6150,7 +6150,7 @@ dependencies = [
 
 [[package]]
 name = "worker"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "api",

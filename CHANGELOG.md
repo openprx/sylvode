@@ -10,6 +10,8 @@ name.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
 ### Added
 
 - **Composable Spaces, Universal Links & Global Platform (Stages 1–4, migrations `0186`–`0189`).**
