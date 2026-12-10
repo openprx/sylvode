@@ -10,8 +10,17 @@ name.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
 ### Added
 
+- **Composable Spaces, Universal Links & Global Platform (Stages 1–4, migrations `0186`–`0189`).**
+  - **Stage 1 (Composable Spaces & 15-Locale i18n)**: Unified Spaces shell, cross-object Universal Links, package-driven capability composition, ICU plural formatting, and 15-language console & storefront internationalization including RTL layout support.
+  - **Stage 2 (Plugin External Connectivity & Atomic Payments)**: Outbound HTTP client, encrypted plugin secret vault, scheduled plugin jobs, provider registry, and atomic payment gateway verification/settlement with multi-currency ISO-4217 support.
+  - **Stage 3 (Ramflux Delegated v2 & Atomic App Assembly)**: `sylvode.delegated_event.v2` SSE feed, signed one-tap interactive card action tokens (`POST /api/v1/oauth/actions/execute` with `Idempotency-Key` receipts), `artefact_drafts` -> `oauth_event_outbox` triggers (`migration 0190`) projecting `approval.requested`/`approval.resolved` events with `review_digest`, and atomic multi-artefact App Assembly proposals (`assembly.list` / `assembly.propose`).
+  - **Stage 4 (Enterprise Governance)**: Multi-timezone preferences, multi-currency FX conversion, OIDC/SAML SSO configuration, and GDPR data export/erasure controls, hardened across an independent security audit.
+- **Unified Bot SSE & Extensible Runner CLI Catalog (`migration 0185`).** Added `GET /api/v1/bot/events/stream` (`sylvode.bot_event.v1`, real HTTP 401/403 guards, `Last-Event-ID` resume), a 17-preset extensible tmux CLI catalog including first-class `prx` (`prx chat`), `form_records.transition`, configurable upload size limits (`migration 0184`), HTTP Range media streaming, and inline media previews.
+- **Console, Storefront & Runtime Performance (`migrations 0182`–`0183`).** Async streaming Loro WASM loading, Vite chunk consolidation, O(1) ProseMirror hot-path updates, pluggable API/site caching with epoch invalidation, reverse-relation quick-submit & structured address editing on the SolidJS storefront, and a 5-phase console UX & unified `svpkg` plugin center overhaul.
 - **Writes of a bot can require approval.** A workspace owner or administrator can turn on approval
   for one bot, for every project or per project (console: Members, "Write approval";
   `GET|PUT /api/v1/workspaces/{workspace_id}/bots/{bot_id}/write-approval`). A write of such a bot
@@ -91,6 +100,11 @@ name.
   now (`POST .../sources/{source}/refresh`, once a minute per source) and hide or show it
   (`PUT .../sources/{source}/hidden`). An installation stopped by the index shows `disabled_reason`
   `index_revoked` in every installation answer.
+
+### Fixed
+
+- **Bot Mentions & Task Chain Delivery.** Ignored Markdown inline backticks and fenced code blocks during typed `@Name` resolution, ignored unacknowledged failed tasks in `chain_cycle` checks, allowed a single task-reply return hop to the direct requester (`A -> B -> A`) with equal-depth `cause` tie-breaking while still blocking repeat bounces, and added structured `mention_tasks` dispatch outcomes (`queued` with `task_id`, `duplicate`, `refused`) alongside `warnings` on `comments.create` and task reply reports.
+- **Security & Dependency Advisories.** Updated `wasmtime` (`50.0.4`), `serde_json` (`1.0.157`), and `pin-project-lite` (`0.2.19`) to clear active `RUSTSEC` advisories; hardened SSE `extract_actor` to require complete non-empty `id` and `name`; allowed `deferred_secret_fields` for MRTR `secret_entry`; and routed security disclosures to `soc@sylvode.org`.
 
 ### Changed
 
