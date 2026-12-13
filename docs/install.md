@@ -277,8 +277,17 @@ See [frontend/README.md](../frontend/README.md) and [operations.md](operations.m
 
 ### Install the runner
 
-Unpack `sylvode-runner-<platform>.tar.gz` or use the container image, then follow
-[apps/runner/README.md](../apps/runner/README.md).
+Run the one-click installer on Linux or macOS (verifies the release SHA-256 checksum, installs
+`sylvode-runner` and optionally `mcp-server`, and registers the auto-restarting `systemd` or
+`launchd` service when `--config` is passed):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/openprx/sylvode/main/scripts/install-runner.sh | \
+  bash -s -- --with-mcp --config /srv/sylvode-runner/config.toml
+```
+
+Or unpack `sylvode-runner-<platform>.tar.gz` / use the container image directly; see
+[apps/runner/README.md](../apps/runner/README.md) for all options and configuration details.
 
 ## Building from source
 

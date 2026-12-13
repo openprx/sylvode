@@ -85,6 +85,30 @@ delivery with `bot_context`. A bot's own actions never come back to it as a task
 
 ## Install
 
+### One-click install (Linux / macOS)
+
+Download the latest signed release archive, verify its SHA-256 checksum, install
+`sylvode-runner` (plus `mcp-server` with `--with-mcp`), and optionally register
+it as an auto-starting, auto-restarting OS service (`systemd` on Linux, `launchd`
+on macOS):
+
+```bash
+# Install binaries into ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/openprx/sylvode/main/scripts/install-runner.sh | \
+  bash -s -- --with-mcp
+
+# Install and register as a user service (auto-start + auto-restart)
+curl -fsSL https://raw.githubusercontent.com/openprx/sylvode/main/scripts/install-runner.sh | \
+  bash -s -- --with-mcp --config ~/.config/sylvode-runner/config.toml
+
+# First-time setup: install binaries and generate a 0600 starter config
+curl -fsSL https://raw.githubusercontent.com/openprx/sylvode/main/scripts/install-runner.sh | \
+  bash -s -- --with-mcp --init-config ~/.config/sylvode-runner/config.toml
+```
+
+Run `scripts/install-runner.sh --help` for `--version`, `--bin-dir`, `--scope system`,
+`--service-name`, `--base-url` (offline mirrors), and `--dry-run`.
+
 ### Release archive
 
 Each Sylvode release ships `sylvode-runner-<platform>.tar.gz` with a `.sha256` file for
