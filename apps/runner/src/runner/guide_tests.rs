@@ -466,9 +466,7 @@ fn symbolic_links_anywhere_on_the_skill_path_are_not_followed() {
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {
-    fs::read_dir(dir)
-        .map(|r| r.filter_map(Result::ok).map(|e| e.path()).collect())
-        .unwrap_or_default()
+    fs::read_dir(dir).map_or_default(|r| r.filter_map(Result::ok).map(|e| e.path()).collect())
 }
 
 #[test]

@@ -164,11 +164,7 @@ impl Server {
         let mut child = self.child.take().expect("server process already reaped");
         let status = child.wait().expect("wait for refused server");
         self.seen.extend(self.lines.try_iter());
-        let stderr = self
-            .stderr
-            .take()
-            .map(|h| h.join().unwrap_or_default())
-            .unwrap_or_default();
+        let stderr = self.stderr.take().map_or_default(|h| h.join().unwrap_or_default());
         Refused {
             code: status.code(),
             stdout: std::mem::take(&mut self.seen),
@@ -222,11 +218,7 @@ impl Server {
             if let Some(status) = self.child_mut().try_wait().expect("try_wait") {
                 self.child = None;
                 let _ = self.stdout();
-                let stderr = self
-                    .stderr
-                    .take()
-                    .map(|h| h.join().unwrap_or_default())
-                    .unwrap_or_default();
+                let stderr = self.stderr.take().map_or_default(|h| h.join().unwrap_or_default());
                 return Some((status.code(), stderr));
             }
             std::thread::sleep(Duration::from_millis(25));

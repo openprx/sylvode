@@ -173,7 +173,7 @@ pub fn text_problem(text: &str, max: usize, kind: Text) -> Option<String> {
 }
 
 /// Language key `xx` or `xx-XX`.
-fn lang_ok(lang: &str) -> bool {
+const fn lang_ok(lang: &str) -> bool {
     match lang.as_bytes() {
         [a, b] => a.is_ascii_lowercase() && b.is_ascii_lowercase(),
         [a, b, b'-', c, d] => {

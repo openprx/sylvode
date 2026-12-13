@@ -563,7 +563,7 @@ pub(super) async fn ensure_key_free(db: &impl ConnectionTrait, project_id: Uuid,
 pub(super) fn new_form_identity(target: &FormTarget) -> Result<(String, String), ApiError> {
     let key = normalize_key(target.key.as_deref().unwrap_or_default())
         .map_err(|_| ApiError::bad_request_coded("target_invalid", "target.key must be a form key"))?;
-    let name = target.name.as_deref().map(str::trim).unwrap_or_default();
+    let name = target.name.as_deref().map_or_default(str::trim);
     if name.is_empty() || name.chars().count() > 200 {
         return Err(ApiError::bad_request_coded(
             "target_invalid",

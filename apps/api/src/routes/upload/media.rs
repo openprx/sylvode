@@ -237,10 +237,14 @@ fn mp4_header(data: &[u8]) -> bool {
     let Some(brands) = ftyp.get(16..) else {
         return false;
     };
-    ftyp.get(8..12).into_iter().chain(brands.chunks_exact(4)).any(|brand| {
-        matches!(brand, b"isom" | b"mp41" | b"mp42" | b"avc1" | b"M4V " | b"dash")
-            || brand
-                .strip_prefix(b"iso")
-                .is_some_and(|suffix| suffix.iter().all(u8::is_ascii_digit))
-    })
+    let (brand_chunks, _) = brands.as_chunks::<4>();
+    ftyp.get(8..12)
+        .into_iter()
+        .chain(brand_chunks.iter().map(<[u8; 4]>::as_slice))
+        .any(|brand| {
+            matches!(brand, b"isom" | b"mp41" | b"mp42" | b"avc1" | b"M4V " | b"dash")
+                || brand
+                    .strip_prefix(b"iso")
+                    .is_some_and(|suffix| suffix.iter().all(u8::is_ascii_digit))
+        })
 }

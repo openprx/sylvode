@@ -209,14 +209,13 @@ pub fn reveal_grants(policy: &Value) -> BTreeSet<String> {
     policy
         .get("fields")
         .and_then(Value::as_object)
-        .map(|fields| {
+        .map_or_default(|fields| {
             fields
                 .keys()
                 .filter(|key| permission_policy_field_reveals(policy, key))
                 .cloned()
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Checks the `reveal` members of a policy being saved: only on `secret` fields, and only a person
@@ -241,7 +240,7 @@ pub fn ensure_reveal_grants(
             }
         }
     }
-    let before = previous.map(reveal_grants).unwrap_or_default();
+    let before = previous.map_or_default(reveal_grants);
     if automated && before != reveal_grants(policy) {
         return Err(ApiError::Coded {
             status: 403,

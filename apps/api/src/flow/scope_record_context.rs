@@ -294,7 +294,7 @@ pub async fn read_for_export<C: ConnectionTrait + TransactionTrait>(
     let allowed = guard.allowed_fields.clone();
     let values = properties
         .iter()
-        .filter(|(id, _)| Uuid::parse_str(id).ok().is_some_and(|id| allowed.contains(&id)))
+        .filter(|(id, _)| Uuid::parse_str(id).is_ok_and(|id| allowed.contains(&id)))
         .map(|(id, value)| (id.clone(), value.clone()))
         .collect();
     let mut view = scope::object_view(&tx, record, user).await?;
@@ -380,10 +380,7 @@ impl RecordSchemaGuard {
         }
         if let Some(properties) = payload.get("properties").and_then(Value::as_object) {
             for id in properties.keys() {
-                if !Uuid::parse_str(id)
-                    .ok()
-                    .is_some_and(|id| self.allowed_fields.contains(&id))
-                {
+                if !Uuid::parse_str(id).is_ok_and(|id| self.allowed_fields.contains(&id)) {
                     return Err(ApiError::policy_rejected("Record field is not available for editing"));
                 }
             }

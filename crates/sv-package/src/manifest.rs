@@ -67,11 +67,11 @@ pub const CANONICAL_REGIONS: &[&str] = &[
     "global", "cn", "eu", "na", "sea", "mena", "latam", "jp", "kr", "in", "anz", "uk", "af",
 ];
 
-fn is_lang2(s: &str) -> bool {
+const fn is_lang2(s: &str) -> bool {
     matches!(s.as_bytes(), [a, b] if a.is_ascii_lowercase() && b.is_ascii_lowercase())
 }
 
-fn is_script4(subtag: &str) -> bool {
+const fn is_script4(subtag: &str) -> bool {
     matches!(
         subtag.as_bytes(),
         [first, second, third, fourth]
@@ -82,7 +82,7 @@ fn is_script4(subtag: &str) -> bool {
     )
 }
 
-fn is_region_subtag(s: &str) -> bool {
+const fn is_region_subtag(s: &str) -> bool {
     matches!(s.as_bytes(), [a, b] if a.is_ascii_uppercase() && b.is_ascii_uppercase())
         || matches!(
             s.as_bytes(),

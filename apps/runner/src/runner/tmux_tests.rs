@@ -398,7 +398,7 @@ fn only_the_listed_tmux_calls_exist_and_none_passes_a_config_file() {
             call.args.iter().collect()
         };
         assert!(!call.args.iter().any(|a| a == "-f"), "{:?}", call.args);
-        let command = rest.first().map(|c| (*c).clone()).unwrap_or_default();
+        let command = rest.first().map_or_default(|c| (*c).clone());
         if command == "send-keys" {
             assert_eq!(rest.last().map(|a| a.as_str()), Some("Enter"), "{:?}", call.args);
             assert_eq!(rest.len(), 4, "send-keys takes only `-t %N Enter`: {:?}", call.args);

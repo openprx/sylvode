@@ -134,7 +134,6 @@ pub struct EntryArgs {
 }
 
 /// Runs the command line and maps the outcome to the exit code.
-#[must_use]
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
     let outcome = match cli.command {

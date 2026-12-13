@@ -2615,13 +2615,7 @@ fn start_capture() {
 }
 
 fn captured_text() -> String {
-    CAPTURED.with(|captured| {
-        captured
-            .borrow()
-            .as_ref()
-            .map(|lines| lines.join("\n"))
-            .unwrap_or_default()
-    })
+    CAPTURED.with(|captured| captured.borrow().as_ref().map_or_default(|lines| lines.join("\n")))
 }
 
 #[tokio::test]

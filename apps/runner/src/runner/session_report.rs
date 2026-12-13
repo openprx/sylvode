@@ -246,12 +246,7 @@ pub fn assess(obs: &Observation) -> Assessment {
         source: obs.source,
         // A bot slot is its bot's, with or without a record.
         bot_id: obs.name.bot_id().map_or_else(
-            || {
-                obs.record
-                    .as_ref()
-                    .map(|record| record.bot_id.clone())
-                    .unwrap_or_default()
-            },
+            || obs.record.as_ref().map_or_default(|record| record.bot_id.clone()),
             str::to_string,
         ),
         state: SessionState::Absent,
@@ -399,9 +394,7 @@ fn process_table() -> Vec<ProcRow> {
         .args(["-A", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "args="])
         .stdin(Stdio::null())
         .output();
-    output
-        .map(|out| parse_process_rows(&String::from_utf8_lossy(&out.stdout)))
-        .unwrap_or_default()
+    output.map_or_default(|out| parse_process_rows(&String::from_utf8_lossy(&out.stdout)))
 }
 
 /// The process of the CLI: `root` or one of its descendants whose program is one of `names`.

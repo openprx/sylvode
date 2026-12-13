@@ -1082,7 +1082,7 @@ fn zero_count_nodes_cannot_grow_a_page_through_the_incremental_window() {
         if judged.incremental {
             last_incremental = nodes + 600;
         } else if first_fallback.is_none() {
-            first_fallback = Some((nodes + 600, judged.reason.clone()));
+            first_fallback = Some((nodes + 600, judged.reason));
         }
         nodes += 600;
     }
@@ -1166,7 +1166,7 @@ pub(super) fn grow_by(
                 "write {write}: an incremental accept left {items} items over the budget {budget}"
             );
         } else if first_fallback.is_none() {
-            first_fallback = Some(judged.reason.clone().unwrap_or_default());
+            first_fallback = Some(judged.reason.unwrap_or_default());
         }
     }
     (incremental, first_fallback, base)

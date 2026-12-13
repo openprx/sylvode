@@ -141,7 +141,7 @@ fn client_and_redirect_failures_are_never_redirected() {
         json!("https://evil.example/cb"),
         json!(""),
     ] {
-        assert_page(run(with("redirect_uri", uri.clone())), "redirect_uri_mismatch");
+        assert_page(run(with("redirect_uri", uri)), "redirect_uri_mismatch");
     }
     assert_page(run(without("redirect_uri")), "redirect_uri_mismatch");
     // Even with every other parameter broken, a bad redirect URI wins and nothing is redirected.

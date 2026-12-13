@@ -317,12 +317,11 @@ pub(crate) async fn enforce(
                 .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
             let params: Vec<(String, String)> = RawPathParams::from_request_parts(&mut parts, &())
                 .await
-                .map(|raw| {
+                .map_or_default(|raw| {
                     raw.iter()
                         .map(|(key, value)| (key.to_owned(), value.to_owned()))
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             match scoped_bot::resolve(
                 &state.db,
                 find,
@@ -563,8 +562,7 @@ mod tests {
             .filter(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains(needle)))
             .map(|path| {
                 path.file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+                    .map_or_default(|name| name.to_string_lossy().into_owned())
             })
             .collect();
         makers.sort();

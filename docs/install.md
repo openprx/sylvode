@@ -293,7 +293,7 @@ Or unpack `sylvode-runner-<platform>.tar.gz` / use the container image directly;
 
 ### Server binaries
 
-The Rust toolchain version is pinned in `rust-toolchain.toml`; `rustup` installs it on first use.
+The Rust toolchain version (`1.100.1`) is pinned in `rust-toolchain.toml`; `rustup` installs it on first use.
 On Debian or Ubuntu the build also needs `pkg-config` and `libssl-dev`.
 
 ```bash

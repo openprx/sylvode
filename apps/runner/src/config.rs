@@ -629,7 +629,7 @@ impl Config {
                     ));
                 }
                 let surface = if let Some(entry) = cfg.bots.iter().find(|b| same_bot(&b.bot_id, &bot)) {
-                    let workspace = entry.workspace_id.as_deref().map(str::trim).unwrap_or_default();
+                    let workspace = entry.workspace_id.as_deref().map_or_default(str::trim);
                     match uuid::Uuid::parse_str(workspace) {
                         Ok(parsed) if !parsed.is_nil() => {}
                         _ => {

@@ -130,7 +130,7 @@ pub fn signature_audit_source_for_reader(source: &Value, denied_read_fields: &BT
         .get("signature_media")
         .and_then(|value| value.get("entries"))
         .and_then(Value::as_array)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .filter(|entry| {
@@ -141,8 +141,7 @@ pub fn signature_audit_source_for_reader(source: &Value, denied_read_fields: &BT
                 })
                 .cloned()
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     json!({ "signature_media": { "version": "v1", "entries": entries } })
 }
 

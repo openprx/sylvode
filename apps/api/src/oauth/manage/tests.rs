@@ -1080,7 +1080,7 @@ async fn bot_and_delegated_tokens_are_refused_on_every_management_endpoint() {
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
                 .header(header::COOKIE, format!("access_token={}", h.inst_admin.bearer))
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.map(ToString::to_string).unwrap_or_default()))
+                .body(Body::from(body.map_or_default(ToString::to_string)))
                 .unwrap();
             h.send(mixed).await.assert_error(403, "forbidden");
             // Nor does the token travelling as the session cookie.
@@ -1089,7 +1089,7 @@ async fn bot_and_delegated_tokens_are_refused_on_every_management_endpoint() {
                 .uri(path)
                 .header(header::COOKIE, format!("access_token={token}"))
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.map(ToString::to_string).unwrap_or_default()))
+                .body(Body::from(body.map_or_default(ToString::to_string)))
                 .unwrap();
             h.send(cookie).await.assert_error(403, "forbidden");
         }
@@ -1213,7 +1213,7 @@ async fn state_changing_requests_from_another_origin_are_refused() {
                 .header(header::COOKIE, format!("access_token={}", who.bearer))
                 .header(header::CONTENT_TYPE, "application/json")
                 .header(extra.0, extra.1)
-                .body(Body::from(body.map(ToString::to_string).unwrap_or_default()))
+                .body(Body::from(body.map_or_default(ToString::to_string)))
                 .unwrap();
             h.send(req).await.assert_error(403, "csrf_origin_mismatch");
         }

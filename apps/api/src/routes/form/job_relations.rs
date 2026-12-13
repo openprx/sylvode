@@ -153,8 +153,7 @@ pub(super) async fn export(
                 .get(&row.record_id)
                 .and_then(|(_, v)| v.get(key))
                 .zip(field_type)
-                .map(|(value, ty)| super::export_field_text(ty, value, locale))
-                .unwrap_or_default();
+                .map_or_default(|(value, ty)| super::export_field_text(ty, value, locale));
             row.values.insert(key.into(), value);
         }
     }

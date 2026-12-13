@@ -265,8 +265,7 @@ pub async fn retry(ctx: &CallContext<'_>, env: &Env<'_>, name: &str, original: &
     let comment = data
         .pointer("/review/comment")
         .and_then(Value::as_str)
-        .map(crate::server::sanitize_for_error)
-        .unwrap_or_default();
+        .map_or_default(crate::server::sanitize_for_error);
     match (status, result) {
         ("approved", Some(result)) => Ok(ToolOutcome::Complete(replay_result(result))),
         ("pending" | "approved", _) => {

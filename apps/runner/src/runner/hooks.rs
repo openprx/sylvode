@@ -520,7 +520,7 @@ pub fn event_counts(cli: &str, payload: Option<&str>) -> bool {
         tracing::debug!("codex notification dropped: no payload or too large");
         return false;
     };
-    let counts = serde_json::from_str::<Value>(payload).ok().is_some_and(|value| {
+    let counts = serde_json::from_str::<Value>(payload).is_ok_and(|value| {
         value.get("type").and_then(Value::as_str) == Some("agent-turn-complete") && value.get("client").is_some()
     });
     if !counts {

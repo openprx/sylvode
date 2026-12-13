@@ -934,12 +934,11 @@ pub async fn authorize(
     };
     let params: Vec<(String, String)> = RawPathParams::from_request_parts(parts, &())
         .await
-        .map(|raw| {
+        .map_or_default(|raw| {
             raw.iter()
                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let query = parts.uri.query().map(str::to_owned);
     match resolve(db, find, &params, query.as_deref(), json.as_ref(), bot_id, workspace_id).await? {
         Target::Own => Ok(body),

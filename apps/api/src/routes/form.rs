@@ -2363,8 +2363,7 @@ where
         payload
             .get("values")
             .and_then(Value::as_object)
-            .map(|values| values.keys().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|values| values.keys().cloned().collect())
     });
     insert_form_event_with_changes(
         db,

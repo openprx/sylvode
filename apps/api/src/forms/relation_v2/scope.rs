@@ -209,7 +209,7 @@ pub async fn relation_read_scope(
     {
         return Ok(None);
     }
-    let mut denied = policy.as_ref().map(denied_read_fields_from_policy).unwrap_or_default();
+    let mut denied = policy.as_ref().map_or_default(denied_read_fields_from_policy);
     // Embedded legacy relations and secret markers are never target display or search values.
     for field in form
         .schema

@@ -120,7 +120,7 @@ pub fn export_columns_from_config(config: &Value) -> Vec<String> {
     config
         .get("columns")
         .and_then(Value::as_array)
-        .map(|columns| {
+        .map_or_default(|columns| {
             columns
                 .iter()
                 .filter_map(Value::as_str)
@@ -129,7 +129,6 @@ pub fn export_columns_from_config(config: &Value) -> Vec<String> {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         })
-        .unwrap_or_default()
 }
 
 pub fn export_display_value(value: &Value) -> String {

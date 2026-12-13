@@ -41,8 +41,7 @@ pub fn modes(document_id: Uuid) -> Vec<WindowMode> {
     SCRIPTS
         .lock()
         .get(&document_id)
-        .map(|script| script.modes.clone())
-        .unwrap_or_default()
+        .map_or_default(|script| script.modes.clone())
 }
 
 pub(super) fn next(document_id: Uuid, mode: WindowMode) -> Option<Scripted> {

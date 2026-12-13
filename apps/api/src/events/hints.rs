@@ -943,8 +943,7 @@ struct TokenRow {
 fn can_read(permissions: &serde_json::Value) -> bool {
     let names: Vec<String> = permissions
         .as_array()
-        .map(|list| list.iter().filter_map(|name| name.as_str().map(String::from)).collect())
-        .unwrap_or_default();
+        .map_or_default(|list| list.iter().filter_map(|name| name.as_str().map(String::from)).collect());
     bot_permissions_allow(&names, BotPermission::Read)
 }
 

@@ -98,7 +98,7 @@ impl FlowRuntime {
                 .or_else(|| configured.and_then(|value| value.bind_addr.clone()))
                 .unwrap_or_else(|| "127.0.0.1:8090".into()),
             credential,
-            http_limits: configured.map(|value| value.http_limits).unwrap_or_default(),
+            http_limits: configured.map_or_default(|value| value.http_limits),
             allow_write_call: configured.and_then(|value| value.allow_write_call).unwrap_or(true),
         })
     }

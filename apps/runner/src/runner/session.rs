@@ -1926,8 +1926,7 @@ impl Worker {
                     .or_else(|| self.recorded_cli());
                 let names = cli
                     .as_deref()
-                    .map(|cli| process_names(&self.shared.config, cli))
-                    .unwrap_or_default();
+                    .map_or_default(|cli| process_names(&self.shared.config, cli));
                 let user_idle = self.shared.config.runner.tmux.user_idle_secs;
                 let result = tokio::task::spawn_blocking(move || {
                     if !enter_retry_allowed(&tmux, &pane, cli.as_deref().unwrap_or("claude"), &names, user_idle) {

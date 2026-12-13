@@ -25,12 +25,12 @@ where
 {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+    fn from_request_parts(parts: &mut Parts, _state: &S) -> impl Future<Output = Result<Self, Self::Rejection>> {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
-        Ok(Self(client_ip(
+        std::future::ready(Ok(Self(client_ip(
             &parts.headers,
             peer,
             &crate::config::runtime().trusted_proxies,
-        )))
+        ))))
     }
 }
