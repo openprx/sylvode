@@ -51,8 +51,11 @@ jobs:
       - name: SQLite exception guard controls
         run: bash scripts/test-verify-inactive-sqlite.sh
 
-      - name: Shellcheck deploy/tls
-        run: shellcheck deploy/tls/*.sh deploy/tls/tests/*.sh
+      - name: Shellcheck deploy/tls and install-runner
+        run: shellcheck deploy/tls/*.sh deploy/tls/tests/*.sh scripts/install-runner.sh scripts/test-install-runner.sh
+
+      - name: Runner one-click installer checks
+        run: bash scripts/test-install-runner.sh
 
       - name: Start script configuration checks
         run: bash scripts/test-start-config.sh
