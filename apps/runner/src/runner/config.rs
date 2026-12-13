@@ -524,7 +524,7 @@ impl Default for RunnerAgyConfig {
             launch_command: vec!["agy".to_string(), "--dangerously-skip-permissions".to_string()],
             headless_args: vec!["--dangerously-skip-permissions".to_string()],
             hooks: false,
-            process_names: vec!["agy".to_string()],
+            process_names: vec!["agy".to_string(), "antigravity".to_string()],
         }
     }
 }
