@@ -923,7 +923,7 @@ async fn call_open(
     }
     let response = open(&test_state(), &ctx, request)
         .await
-        .unwrap_or_else(|err_resp| err_resp);
+        .unwrap_or_else(|err_resp| *err_resp);
     let status = response.status();
     let resp_headers = response.headers().clone();
     let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)

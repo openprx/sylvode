@@ -345,21 +345,17 @@ async fn check_binds(
 
 /// The fields a form schema lacks, and those it has with another type, against `requires_fields`.
 fn compare_fields(schema: &Value, required: &BTreeMap<String, String>) -> (Vec<String>, Vec<Value>) {
-    let have: BTreeMap<&str, &str> = schema
-        .get("fields")
-        .and_then(Value::as_array)
-        .map(|fields| {
-            fields
-                .iter()
-                .filter_map(|field| {
-                    Some((
-                        field.get("key")?.as_str()?,
-                        field.get("type").and_then(Value::as_str).unwrap_or(""),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let have: BTreeMap<&str, &str> = schema.get("fields").and_then(Value::as_array).map_or_default(|fields| {
+        fields
+            .iter()
+            .filter_map(|field| {
+                Some((
+                    field.get("key")?.as_str()?,
+                    field.get("type").and_then(Value::as_str).unwrap_or(""),
+                ))
+            })
+            .collect()
+    });
     let mut missing = Vec::new();
     let mut mismatched = Vec::new();
     for (key, expected) in required {

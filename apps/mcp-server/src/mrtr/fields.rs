@@ -228,15 +228,13 @@ pub(super) async fn after(
     // What earlier rounds of this call supplied travels in the sealed state: the client sends only
     // the latest answers back.
     let first_round = original.get("values").and_then(Value::as_object);
-    let carried = supplied
-        .map(|values| {
-            values
-                .iter()
-                .filter(|(key, _)| !first_round.is_some_and(|first| first.contains_key(*key)))
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect::<Map<_, _>>()
-        })
-        .unwrap_or_default();
+    let carried = supplied.map_or_default(|values| {
+        values
+            .iter()
+            .filter(|(key, _)| !first_round.is_some_and(|first| first.contains_key(*key)))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect::<Map<_, _>>()
+    });
     // A state too large to seal leaves the refusal as the answer, as without this flow.
     ask_for(ctx, env, original, &keys, &carried, &schema, &asked)
         .await
@@ -254,12 +252,11 @@ pub(super) async fn retry(
         .data
         .get("keys")
         .and_then(Value::as_array)
-        .map(|keys| {
+        .map_or_default(|keys| {
             keys.iter()
                 .filter_map(|key| key.as_str().map(str::to_string))
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     let carried = verified
         .data
         .get("values")

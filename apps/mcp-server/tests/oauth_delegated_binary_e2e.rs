@@ -205,13 +205,12 @@ async fn rpc_at(
 fn tool_names(body: &Value) -> Vec<String> {
     body.pointer("/result/tools")
         .and_then(Value::as_array)
-        .map(|tools| {
+        .map_or_default(|tools| {
             tools
                 .iter()
                 .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[tokio::test]

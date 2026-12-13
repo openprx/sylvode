@@ -678,16 +678,13 @@ fn page_values(spec: &PageSpec) -> Result<(&str, &str), ApiError> {
 
 /// The binding keys a layout's data sources read (`$bind.<key>` or `form:<key>`).
 pub fn layout_bindings(spec: &Value) -> BTreeSet<String> {
-    spec.get("data")
-        .and_then(Value::as_object)
-        .map(|data| {
-            data.values()
-                .filter_map(|source| source.get("form").and_then(Value::as_str))
-                .filter_map(binding_of)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    spec.get("data").and_then(Value::as_object).map_or_default(|data| {
+        data.values()
+            .filter_map(|source| source.get("form").and_then(Value::as_str))
+            .filter_map(binding_of)
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 /// The visitor read and submit fields of a binding under `schema`, after the read-time checks.
@@ -695,14 +692,12 @@ fn visitor_fields(binding: &ExposedBinding, fields: &[SiteField]) -> (Vec<String
     let projection = Projection::stored(&binding.projection);
     let read = projection
         .read(Audience::Visitor)
-        .map(|read| effective_read(read, fields, &binding.title_template, &BTreeSet::new()).fields)
-        .unwrap_or_default();
+        .map_or_default(|read| effective_read(read, fields, &binding.title_template, &BTreeSet::new()).fields);
     let submit = projection
         .visitor
         .submit
         .as_ref()
-        .map(|submit| effective_write(&submit.fields, fields, &BTreeSet::new()))
-        .unwrap_or_default();
+        .map_or_default(|submit| effective_write(&submit.fields, fields, &BTreeSet::new()));
     (read, submit)
 }
 

@@ -725,7 +725,7 @@ pub async fn inbound_auth(
         Ok(Ok(caller)) => {
             parts.extensions.insert(caller);
         }
-        Ok(Err(response)) => return response,
+        Ok(Err(response)) => return *response,
         Err(_) => return verification_unavailable(),
     }
     tokio::time::timeout_at(start + budget, next.run(Request::from_parts(parts, body)))
@@ -745,10 +745,10 @@ async fn authenticate(
     auth: &InboundAuth,
     client: &SylvodeClient,
     request: &axum::http::request::Parts,
-) -> Result<Caller, Response> {
+) -> Result<Caller, Box<Response>> {
     let settings = auth.settings().map(AsRef::as_ref);
     let Ok(caller) = caller_token(&request.headers) else {
-        return Err(invalid_token_response(settings));
+        return Err(Box::new(invalid_token_response(settings)));
     };
     let Some(caller) = caller else {
         // The rejection names no header value, on either the too-long or the absent branch.
@@ -758,13 +758,13 @@ async fn authenticate(
                 "Rejected an inbound MCP request that carried no usable caller token"
             );
         }
-        return Err(with_challenge(
+        return Err(Box::new(with_challenge(
             StatusCode::UNAUTHORIZED,
             &challenge_missing_token(settings),
             json!({
                 "error": "Missing Authorization: Bearer <caller credential>. This MCP server forwards the actual caller; Flow-only user scopes require a current global-user access token, and legacy bot calls retain workspace authorization."
             }),
-        ));
+        )));
     };
 
     let token = match caller {
@@ -776,26 +776,26 @@ async fn authenticate(
                 ConsoleOutcome::Live => Ok(Caller::User(token)),
                 ConsoleOutcome::Refused => {
                     tracing::warn!(path = %request.uri.path(), "Rejected a console bearer the API refuses");
-                    Err(invalid_token_response(settings))
+                    Err(Box::new(invalid_token_response(settings)))
                 }
                 ConsoleOutcome::Unavailable => {
                     tracing::warn!(path = %request.uri.path(), "Refused a console bearer: no live check verdict");
-                    Err(verification_unavailable())
+                    Err(Box::new(verification_unavailable()))
                 }
             };
         }
         Caller::Bot(bot) => {
             return match client.verified_bot(&bot).await {
                 Ok(_) => Ok(Caller::Bot(bot)),
-                Err(ApiCallError::Unauthorized(_)) => Err(with_challenge(
+                Err(ApiCallError::Unauthorized(_)) => Err(Box::new(with_challenge(
                     StatusCode::UNAUTHORIZED,
                     &settings.map_or_else(|| "Bearer".to_owned(), |oauth| challenge_invalid_token(Some(oauth))),
                     json!({"error": "invalid_token"}),
-                )),
-                Err(ApiCallError::Upstream(_)) => Err(verification_unavailable()),
+                ))),
+                Err(ApiCallError::Upstream(_)) => Err(Box::new(verification_unavailable())),
             };
         }
-        Caller::Delegated(_) => return Err(invalid_token_response(settings)),
+        Caller::Delegated(_) => return Err(Box::new(invalid_token_response(settings))),
     };
 
     let Some(delegated) = auth.delegated.as_ref() else {
@@ -803,11 +803,11 @@ async fn authenticate(
             path = %request.uri.path(),
             "Rejected a delegated token: this server does not serve delegated access"
         );
-        return Err(invalid_token_response(None));
+        return Err(Box::new(invalid_token_response(None)));
     };
     if !has_delegated_token_shape(token.expose()) {
         tracing::warn!("Rejected a delegated token that is not shaped like one");
-        return Err(invalid_token_response(Some(&delegated.settings)));
+        return Err(Box::new(invalid_token_response(Some(&delegated.settings))));
     }
 
     match delegated.source.resolve(&token).await {
@@ -817,14 +817,16 @@ async fn authenticate(
                     path = %request.uri.path(),
                     "Rejected a delegated token on an endpoint that does not serve delegated access"
                 );
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    Json(json!({
-                        "error": "forbidden",
-                        "error_description": "delegated access is available on POST /mcp/rpc only",
-                    })),
-                )
-                    .into_response());
+                return Err(Box::new(
+                    (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({
+                            "error": "forbidden",
+                            "error_description": "delegated access is available on POST /mcp/rpc only",
+                        })),
+                    )
+                        .into_response(),
+                ));
             }
             tracing::debug!(
                 grant_id = %context.grant_id,
@@ -832,17 +834,17 @@ async fn authenticate(
                 "Accepted a delegated caller"
             );
             let Ok(token) = OutboundCredential::classify(token.expose()) else {
-                return Err(invalid_token_response(settings));
+                return Err(Box::new(invalid_token_response(settings)));
             };
             Ok(Caller::Delegated(DelegatedCaller { token, context }))
         }
         ContextOutcome::Active(_) | ContextOutcome::Invalid => {
             tracing::warn!("Rejected a delegated token the API does not vouch for");
-            Err(invalid_token_response(Some(&delegated.settings)))
+            Err(Box::new(invalid_token_response(Some(&delegated.settings))))
         }
         ContextOutcome::Unavailable(reason) => {
             tracing::warn!(reason = ?reason, "Refused a delegated request: the token context could not be obtained");
-            Err(verification_unavailable())
+            Err(Box::new(verification_unavailable()))
         }
     }
 }

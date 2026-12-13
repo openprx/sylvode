@@ -704,7 +704,7 @@ pub(crate) async fn issue_snapshot(
         .await
         .map_err(|err| sea_orm::DbErr::Custom(format!("page links: {err}")))?;
 
-    let assignee_ids = issue.assignee_id.map(|v| vec![v]).unwrap_or_default();
+    let assignee_ids = issue.assignee_id.map_or_default(|v| vec![v]);
 
     let assignee_id_values = assignee_ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
 
@@ -1172,13 +1172,12 @@ fn extract_assignee_ids(issue_payload: &Value) -> Vec<Uuid> {
     issue_payload
         .get("assignee_ids")
         .and_then(Value::as_array)
-        .map(|arr| {
+        .map_or_default(|arr| {
             arr.iter()
                 .filter_map(Value::as_str)
                 .filter_map(|raw| Uuid::parse_str(raw).ok())
                 .collect::<Vec<_>>()
         })
-        .unwrap_or_default()
 }
 
 const fn default_trigger_reason(event: WebhookEvent) -> &'static str {

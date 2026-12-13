@@ -1156,8 +1156,7 @@ pub(crate) async fn semantic_event_rewrite(
             let mut changed_field_ids = payload
                 .get("properties")
                 .and_then(Value::as_object)
-                .map(|properties| properties.keys().cloned().collect::<Vec<_>>())
-                .unwrap_or_default();
+                .map_or_default(|properties| properties.keys().cloned().collect::<Vec<_>>());
             changed_field_ids.sort();
             Ok(SemanticEventRewrite {
                 event_type: "flow.record.updated",

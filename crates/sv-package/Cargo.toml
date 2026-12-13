@@ -2,6 +2,7 @@
 name = "sv-package"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "Sylvode package format: manifest canonicalisation, signing and container"

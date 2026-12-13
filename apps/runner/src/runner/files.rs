@@ -488,7 +488,7 @@ impl StateDir {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| Slot::parse(name).is_ok())
             .filter(|name| {
-                open_dir(&sessions, name).ok().is_some_and(|dir| {
+                open_dir(&sessions, name).is_ok_and(|dir| {
                     matches!(
                         read_regular(&dir, "session.json", MAX_FILE_BYTES),
                         Ok(Read_::Data { .. })

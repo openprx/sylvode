@@ -336,8 +336,7 @@ fn condition_lookup_value(field_key: &str, input: &Map<String, Value>, existing_
     input
         .get(field_key)
         .or_else(|| existing_values.and_then(|item| item.get(field_key)))
-        .map(condition_value_string)
-        .unwrap_or_default()
+        .map_or_default(condition_value_string)
 }
 
 fn condition_value_string(value: &Value) -> String {

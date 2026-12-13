@@ -313,13 +313,12 @@ pub fn requested_tool_mode(
     // `Url` decodes the pairs; the host is a placeholder.
     let pairs = raw_query
         .and_then(|query| reqwest::Url::parse(&format!("http://mode.invalid/?{query}")).ok())
-        .map(|url| {
+        .map_or_default(|url| {
             url.query_pairs()
                 .filter(|(key, _)| key == "tools")
                 .map(|(_, value)| value.into_owned())
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     for value in &pairs {
         asked.push(parse("the tools query parameter", value)?);
     }

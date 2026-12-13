@@ -151,8 +151,7 @@ impl ReaderContext {
         let denied = own
             .as_ref()
             .and_then(|row| row.policy.as_ref())
-            .map(denied_read_fields_from_policy)
-            .unwrap_or_default();
+            .map_or_default(denied_read_fields_from_policy);
 
         let fields = parse_fields(form.schema).map_err(ApiError::BadRequest)?;
         let start_edges = fields

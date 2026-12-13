@@ -123,8 +123,7 @@ fn query(path: &str, args: &Value, keys: &[&str]) -> Result<String, CallToolResu
         "{path}{}",
         url.query()
             .filter(|value| !value.is_empty())
-            .map(|value| format!("?{value}"))
-            .unwrap_or_default()
+            .map_or_default(|value| format!("?{value}"))
     ))
 }
 fn defaults(mut body: Value, keys: &[(&str, Value)]) -> Value {

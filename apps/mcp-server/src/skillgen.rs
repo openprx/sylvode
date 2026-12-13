@@ -736,8 +736,7 @@ mod tests {
         outputs
             .iter()
             .find(|output| output.path == path)
-            .map(|output| output.content.as_str())
-            .unwrap_or_default()
+            .map_or_default(|output| output.content.as_str())
     }
 
     #[test]

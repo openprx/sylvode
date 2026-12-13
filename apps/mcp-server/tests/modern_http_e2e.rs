@@ -392,9 +392,7 @@ async fn listen_answers_an_event_stream_with_the_acknowledgment_first_then_keepa
     let mut seen = buffer.contains(':');
     while !seen && started.elapsed() < Duration::from_secs(16) {
         let chunk = tokio::time::timeout(Duration::from_secs(16), response.chunk()).await??;
-        let text = chunk
-            .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
-            .unwrap_or_default();
+        let text = chunk.map_or_default(|bytes| String::from_utf8_lossy(&bytes).to_string());
         seen = text.lines().any(|line| line.starts_with(':'));
     }
     assert!(seen, "no keep-alive comment within 16 s");

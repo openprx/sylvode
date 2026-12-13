@@ -138,8 +138,7 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
     let raw_fields: Vec<&Value> = schema
         .get("fields")
         .and_then(Value::as_array)
-        .map(|fields| fields.iter().collect())
-        .unwrap_or_default();
+        .map_or_default(|fields| fields.iter().collect());
     let mut out = Vec::with_capacity(plan.fields.len());
     for field_plan in &plan.fields {
         let field = &field_plan.field;
@@ -181,14 +180,13 @@ pub fn site_fields(schema: &Value) -> Result<Vec<SiteField>, ApiError> {
             .and_then(|raw| raw.get("rules"))
             .and_then(|rules| rules.get("validate"))
             .and_then(Value::as_array)
-            .map(|rules| {
+            .map_or_default(|rules| {
                 rules
                     .iter()
                     .filter(|rule| rule.get("plugin").is_none())
                     .cloned()
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let description = raw
             .and_then(|raw| raw.get("help_text"))
             .and_then(Value::as_str)
@@ -755,21 +753,18 @@ fn effective_lists(projection: &Projection, fields: &[SiteField], title_template
     let read = |audience| {
         projection
             .read(audience)
-            .map(|read| effective_read(read, fields, title_template, &none).fields)
-            .unwrap_or_default()
+            .map_or_default(|read| effective_read(read, fields, title_template, &none).fields)
     };
     let submit = projection
         .visitor
         .submit
         .as_ref()
-        .map(|submit| effective_write(&submit.fields, fields, &none))
-        .unwrap_or_default();
+        .map_or_default(|submit| effective_write(&submit.fields, fields, &none));
     let update = projection
         .operator
         .update
         .as_ref()
-        .map(|update| effective_write(&update.fields, fields, &none))
-        .unwrap_or_default();
+        .map_or_default(|update| effective_write(&update.fields, fields, &none));
     [read(Audience::Visitor), submit, read(Audience::Operator), update]
 }
 
@@ -855,14 +850,12 @@ pub fn visitor_output(projection: &Projection, fields: &[SiteField], title_templ
     let none = BTreeSet::new();
     let read = projection
         .read(Audience::Visitor)
-        .map(|read| effective_read(read, fields, title_template, &none))
-        .unwrap_or_default();
+        .map_or_default(|read| effective_read(read, fields, title_template, &none));
     let submit = projection
         .visitor
         .submit
         .as_ref()
-        .map(|submit| effective_write(&submit.fields, fields, &none))
-        .unwrap_or_default();
+        .map_or_default(|submit| effective_write(&submit.fields, fields, &none));
     let mut keys = read.fields.clone();
     for key in &submit {
         if !keys.contains(key) {

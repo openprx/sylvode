@@ -1185,7 +1185,7 @@ pub async fn update_issue(
 
     locks.commit().await?;
 
-    let to_single_or_empty = |value: Option<Uuid>| value.map(|id| vec![id.to_string()]).unwrap_or_default();
+    let to_single_or_empty = |value: Option<Uuid>| value.map_or_default(|id| vec![id.to_string()]);
 
     // A change of assignee to a bot is queued as that bot's AI task before any delivery of this
     // request is triggered; the state change or edit made in the same request is part of the

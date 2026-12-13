@@ -2,6 +2,7 @@
 name = "collab-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "Production Loro CRDT adapter for Sylvode Flow (selected in v0.3; see spikes/collab-loro for the evaluation evidence)"

@@ -1779,8 +1779,7 @@ mod tests {
             crate::tools::get_all_tool_definitions()
                 .into_iter()
                 .find(|tool| tool.name == name)
-                .map(|tool| argument_variants(&tool))
-                .unwrap_or_default()
+                .map_or_default(|tool| argument_variants(&tool))
         };
         let integrity = by_name("objects.integrity");
         assert!(

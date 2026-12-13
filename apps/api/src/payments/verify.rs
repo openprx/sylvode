@@ -137,11 +137,9 @@ pub fn verify_stripe_webhook(
     signed_payload.extend_from_slice(raw_body);
     let expected = compute_hmac_sha256(secret.as_bytes(), &signed_payload)?;
 
-    let valid = v1_sigs.iter().any(|candidate| {
-        hex::decode(candidate)
-            .ok()
-            .is_some_and(|bytes| constant_time_eq_bytes(&expected, &bytes))
-    });
+    let valid = v1_sigs
+        .iter()
+        .any(|candidate| hex::decode(candidate).is_ok_and(|bytes| constant_time_eq_bytes(&expected, &bytes)));
     if !valid {
         return Err(VerifyError::InvalidSignature);
     }

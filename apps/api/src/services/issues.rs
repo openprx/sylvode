@@ -230,8 +230,7 @@ pub async fn record_label_change<C: ConnectionTrait>(
     ))
     .one(db)
     .await?
-    .map(|row| row.name)
-    .unwrap_or_default();
+    .map_or_default(|row| row.name);
     write_activity(
         db,
         issue_id,

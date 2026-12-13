@@ -286,9 +286,7 @@ async fn send_json(
     if let Some(key) = idem_key {
         builder = builder.header("idempotency-key", key);
     }
-    let payload = body
-        .map(|v| serde_json::to_vec(&v).expect("serialize"))
-        .unwrap_or_default();
+    let payload = body.map_or_default(|v| serde_json::to_vec(&v).expect("serialize"));
     let req = builder.body(Body::from(payload)).expect("request");
     let resp = router.clone().oneshot(req).await.expect("response");
     let status = resp.status();

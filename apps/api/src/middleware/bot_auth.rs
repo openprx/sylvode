@@ -496,8 +496,7 @@ pub(crate) fn effective_bot_permissions(
     let access = super::scoped_bot::BotAccess::from_row(runner, project_scope, default_project_level);
     let permissions: Vec<String> = stored
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect());
     if matches!(access, super::scoped_bot::BotAccess::Projects { .. }) {
         without_admin(permissions)
     } else {
@@ -802,7 +801,7 @@ pub async fn bot_or_user_auth_middleware(
             };
             (bot, presented)
         } else {
-            let hash = bot_token.as_ref().map(BotToken::lookup_hash_hex).unwrap_or_default();
+            let hash = bot_token.as_ref().map_or_default(BotToken::lookup_hash_hex);
             let presented = PresentedBot {
                 hash,
                 entry_error: selection_error,

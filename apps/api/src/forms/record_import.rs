@@ -315,7 +315,7 @@ pub fn import_rows_from_csv_text(
         let mut values = serde_json::Map::new();
         let mut title = None;
         for (column, header) in headers.iter().enumerate() {
-            let raw = cells.get(column).map(String::as_str).unwrap_or_default();
+            let raw = cells.get(column).map_or_default(String::as_str);
             let selection = selections
                 .and_then(|values| values.get(column))
                 .map_or(header.as_str(), String::as_str);

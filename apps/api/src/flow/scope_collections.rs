@@ -270,11 +270,7 @@ pub async fn query(
         let properties = candidate.properties.as_object().ok_or_else(ApiError::internal)?;
         let values = properties
             .iter()
-            .filter(|(key, _)| {
-                Uuid::parse_str(key)
-                    .ok()
-                    .is_some_and(|field| requested.contains(&field))
-            })
+            .filter(|(key, _)| Uuid::parse_str(key).is_ok_and(|field| requested.contains(&field)))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<Map<_, _>>();
         projection_seq = projection_seq.max(candidate.document_seq);

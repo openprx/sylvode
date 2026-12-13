@@ -438,8 +438,7 @@ impl Cx {
                 let fields = v
                     .get("fields")
                     .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|f| f.as_str().map(str::to_owned)).collect())
-                    .unwrap_or_default();
+                    .map_or_default(|a| a.iter().filter_map(|f| f.as_str().map(str::to_owned)).collect());
                 self.sources.insert(name.clone(), (kind, fields));
             }
         }

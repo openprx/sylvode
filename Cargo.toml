@@ -24,11 +24,10 @@ members = [
 [workspace.package]
 authors = ["g1e2x87"]
 edition = "2024"
+rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
 version = "0.6.0"
-description = "Sylvode open-source project management platform"
 repository = "https://github.com/openprx/sylvode"
-homepage = "https://openprx.dev/sylvode"
 
 [workspace.dependencies]
 anyhow = "1.0"
@@ -141,6 +140,10 @@ cast_sign_loss = "warn"
 cast_precision_loss = "warn"
 cast_lossless = "warn"
 too_many_lines = "allow"
+# Clippy 1.100 nursery lint suggests `assert_eq!(x, [] as [T; 0])` in place of `assert!(x.is_empty())`.
+assert_is_empty = "allow"
+# SeaORM DeriveRelation and serde(deny_unknown_fields) on empty structs expand to empty enums.
+empty_enums = "allow"
 
 # The isolated-apply worker enforces `decode_apply_cpu_ms_max`, a budget calibrated
 # against production release builds. The whole metered window runs inside

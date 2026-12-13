@@ -1466,8 +1466,7 @@ mod tests {
         let config_help = screens
             .iter()
             .find(|(path, _)| path == "sylvode projects list")
-            .map(|(_, help)| help.as_str())
-            .unwrap_or_default();
+            .map_or_default(|(_, help)| help.as_str());
         assert!(config_help.contains("[default: config/sylvode.toml]"), "{config_help}");
     }
 

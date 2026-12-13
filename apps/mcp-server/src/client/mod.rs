@@ -316,8 +316,7 @@ fn pending_approval_of(payload: &Value) -> Option<PendingApproval> {
         review_path: approval
             .get("review_path")
             .and_then(Value::as_str)
-            .map(|text| text.chars().take(300).collect())
-            .unwrap_or_default(),
+            .map_or_default(|text| text.chars().take(300).collect()),
     })
 }
 
@@ -1254,9 +1253,8 @@ impl SylvodeClient {
         child_record_id: &str,
         relation_key: Option<&str>,
     ) -> Result<Value, String> {
-        let query = relation_key
-            .map(|relation_key| format!("?relation_key={}", urlencoding::encode(relation_key)))
-            .unwrap_or_default();
+        let query =
+            relation_key.map_or_default(|relation_key| format!("?relation_key={}", urlencoding::encode(relation_key)));
         self.delete(&format!(
             "/api/v1/form-records/{}/children/{}{}",
             urlencoding::encode(record_id),
@@ -1272,9 +1270,8 @@ impl SylvodeClient {
         child_record_id: &str,
         relation_key: Option<&str>,
     ) -> Result<Value, String> {
-        let query = relation_key
-            .map(|relation_key| format!("?relation_key={}", urlencoding::encode(relation_key)))
-            .unwrap_or_default();
+        let query =
+            relation_key.map_or_default(|relation_key| format!("?relation_key={}", urlencoding::encode(relation_key)));
         self.post(
             &format!(
                 "/api/v1/form-records/{}/children/{}/restore{}",
@@ -2073,9 +2070,7 @@ impl SylvodeClient {
     }
 
     pub async fn list_assemblies(&self, status: Option<&str>) -> Result<Value, String> {
-        let query = status
-            .map(|s| format!("?status={}", urlencoding::encode(s)))
-            .unwrap_or_default();
+        let query = status.map_or_default(|s| format!("?status={}", urlencoding::encode(s)));
         self.get(&format!(
             "/api/v1/workspaces/{}/assemblies{query}",
             urlencoding::encode(&self.workspace().await?)
@@ -2342,8 +2337,7 @@ impl SylvodeClient {
     pub async fn list_flow_mention_candidates(&self, object_id: &str, query: Option<&str>) -> Result<Value, String> {
         let suffix = query
             .filter(|value| !value.is_empty())
-            .map(|value| format!("?q={}", urlencoding::encode(value)))
-            .unwrap_or_default();
+            .map_or_default(|value| format!("?q={}", urlencoding::encode(value)));
         self.get(&format!(
             "/api/v2/flow/objects/{}/mention-candidates{suffix}",
             urlencoding::encode(object_id)

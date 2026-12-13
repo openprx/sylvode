@@ -176,41 +176,37 @@ pub fn sanitize_report(body: &Value) -> Value {
     {
         kept_by.insert("task_protocol".to_string(), json!(protocol));
     }
-    let components: Vec<Value> = body
-        .get("components")
-        .and_then(Value::as_array)
-        .map(|rows| {
-            let mut sessions = 0_usize;
-            let mut postured = std::collections::HashSet::new();
-            rows.iter()
-                .filter_map(|row| {
-                    let name = row.get("component").and_then(Value::as_str)?;
-                    if name == "tmux_session" {
-                        let kept = sanitize_session_row(row)?;
-                        sessions += 1;
-                        return (sessions <= MAX_SESSION_ROWS).then_some(kept);
-                    }
-                    if name == "posture" {
-                        let kept = sanitize_posture_row(row)?;
-                        let cli = kept.get("cli").and_then(Value::as_str).map(str::to_string)?;
-                        return postured.insert(cli).then_some(kept);
-                    }
-                    let name = Some(name).filter(|name| is_known_component(name))?;
-                    let status = row
-                        .get("status")
-                        .and_then(Value::as_str)
-                        .filter(|status| matches!(*status, "ok" | "warn" | "fail"))?;
-                    let mut kept = serde_json::Map::new();
-                    kept.insert("component".to_string(), json!(name));
-                    kept.insert("status".to_string(), json!(status));
-                    if let Some(version) = short_version(row.get("version")) {
-                        kept.insert("version".to_string(), json!(version));
-                    }
-                    Some(Value::Object(kept))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let components: Vec<Value> = body.get("components").and_then(Value::as_array).map_or_default(|rows| {
+        let mut sessions = 0_usize;
+        let mut postured = std::collections::HashSet::new();
+        rows.iter()
+            .filter_map(|row| {
+                let name = row.get("component").and_then(Value::as_str)?;
+                if name == "tmux_session" {
+                    let kept = sanitize_session_row(row)?;
+                    sessions += 1;
+                    return (sessions <= MAX_SESSION_ROWS).then_some(kept);
+                }
+                if name == "posture" {
+                    let kept = sanitize_posture_row(row)?;
+                    let cli = kept.get("cli").and_then(Value::as_str).map(str::to_string)?;
+                    return postured.insert(cli).then_some(kept);
+                }
+                let name = Some(name).filter(|name| is_known_component(name))?;
+                let status = row
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .filter(|status| matches!(*status, "ok" | "warn" | "fail"))?;
+                let mut kept = serde_json::Map::new();
+                kept.insert("component".to_string(), json!(name));
+                kept.insert("status".to_string(), json!(status));
+                if let Some(version) = short_version(row.get("version")) {
+                    kept.insert("version".to_string(), json!(version));
+                }
+                Some(Value::Object(kept))
+            })
+            .collect()
+    });
     json!({ "generated_by": kept_by, "components": components })
 }
 

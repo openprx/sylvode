@@ -171,7 +171,7 @@ fn linear_fit(points: &[(f64, f64)]) -> (f64, f64) {
         return (f64::NAN, f64::NAN);
     }
     let slope = numerator / denominator;
-    (mean_y - slope * mean_x, slope)
+    (f64::mul_add(slope, -mean_x, mean_y), slope)
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -164,9 +164,7 @@ pub fn resolve(doc: &NavDoc, config_version: i32, customised: bool, input: &Inpu
     // A saved document predates built-ins added to the defaults since; they appear at their default place.
     let doc = &doc.with_missing_builtins(input.at.scope, input.project_type);
     let prefs = if input.viewer.is_bot { None } else { input.prefs };
-    let hidden: BTreeSet<&str> = prefs
-        .map(|p| p.hidden.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+    let hidden: BTreeSet<&str> = prefs.map_or_default(|p| p.hidden.iter().map(String::as_str).collect());
 
     let mut sections: Vec<(ResolvedSection, Vec<Item>)> = Vec::new();
     for section in &doc.sections {
@@ -206,9 +204,7 @@ pub fn resolve(doc: &NavDoc, config_version: i32, customised: bool, input: &Inpu
 
     // Pins: the administrator's first (minus what the person unpinned, locked ones stay), then the
     // person's own in the order they pinned them.
-    let unpinned: BTreeSet<&str> = prefs
-        .map(|p| p.unpinned.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+    let unpinned: BTreeSet<&str> = prefs.map_or_default(|p| p.unpinned.iter().map(String::as_str).collect());
     let mut pin_order: Vec<String> = Vec::new();
     for (_, items) in &sections {
         for item in items {

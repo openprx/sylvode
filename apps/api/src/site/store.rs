@@ -108,7 +108,7 @@ impl SiteRow {
         self.settings
             .get("frame_ancestors")
             .and_then(Value::as_array)
-            .map(|items| {
+            .map_or_default(|items| {
                 items
                     .iter()
                     .filter_map(Value::as_str)
@@ -116,7 +116,6 @@ impl SiteRow {
                     .take(8)
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// The CSP `frame-ancestors` source list: the configured origins space-separated, or `'none'`

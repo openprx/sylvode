@@ -1050,7 +1050,7 @@ pub async fn commit_assembly(
     Path((workspace_id, draft_id)): Path<(Uuid, Uuid)>,
     body: Option<Json<CommitAssemblyRequest>>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let req = body.map(|Json(v)| v).unwrap_or_default();
+    let req = body.map_or_default(|Json(v)| v);
     let bot_ctx = bot.as_ref().map(|Extension(ctx)| ctx);
     if let Some(b) = bot_ctx {
         ensure_bot_permission(b, BotPermission::Admin)?;

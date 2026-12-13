@@ -269,7 +269,7 @@ fn random_batch(
             match roll {
                 0..=29 => {
                     let new_id = if !valid && rng.chance(8) {
-                        id.clone()
+                        id
                     } else {
                         let new_id = format!("n{position}");
                         fresh.push(new_id.clone());
