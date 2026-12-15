@@ -663,14 +663,15 @@ fn r8_1_a_text_grown_through_accepted_windows_is_removed_from_the_facts_and_the_
     );
 }
 
-/// A page whose texts the count decodes (20 texts of 400 nested marks: about 7 ms each, inside the
-/// per-text budget, 0.14 s in all, which still passes the 50 ms CPU ceiling of a window almost three
-/// times, and keeps the setup far from the host's 5 s setup timeout on a slow machine) and whose items are over the budget
-/// (one block of 100,000 reverse-typed characters), so the setup ends without facts and without a
-/// guard after it has read every text.
+/// A page whose texts the count decodes (20 texts of 4,000 deleted-marked anchors: each well inside
+/// the 48 MiB per-text allocation budget on `loro 1.21+`, while all 20 together exceed the 50 ms
+/// CPU / 128 MiB memory ceilings of a single write window yet stay far below the host's 5 s setup
+/// timeout and 2 GiB setup allocation limit) and whose items are over the budget (one block of
+/// 100,000 reverse-typed characters), so the setup ends without facts and without a guard after it
+/// has read every text.
 pub fn over_the_item_budget_with_decoded_texts() -> Vec<u8> {
     let raw = LoroDoc::new();
-    raw.import(&anchor_page(22, 20, 400, Anchors::NestedSameKey)).unwrap();
+    raw.import(&anchor_page(22, 20, 4_000, Anchors::DeletedMarked)).unwrap();
     raw.set_peer_id(48_960).unwrap();
     // The last block: 100,000 characters typed in reverse, one piece each.
     let text = first_text(&raw, 21);

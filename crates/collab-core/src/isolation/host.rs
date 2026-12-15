@@ -2207,7 +2207,9 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(IsolatedApplyError::CpuCeiling | IsolatedApplyError::WallCeiling)
+                Err(IsolatedApplyError::CpuCeiling
+                    | IsolatedApplyError::WallCeiling
+                    | IsolatedApplyError::MemoryCeiling)
             ),
             "the full window pays the decode of every text inside its ceiling: {result:?}"
         );
