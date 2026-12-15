@@ -548,31 +548,36 @@ export class FlowObjectRepository {
 		const authEpoch = apiClient.getAuthSessionEpoch();
 		// The user whose local databases this open reads and writes, fixed for its lifetime.
 		const userId = this.currentUserId();
-		if (userId && typeof localStorage !== 'undefined') {
-			const { transferSessions } = await import('./block-transfer/session');
-			transferSessions(this, userId, () => this.currentUserId());
-		}
-
-		let object: FlowObjectView;
-		if (input.object && input.object.id === input.objectId) {
-			object = input.object;
-		} else {
-			const objectResult = await this.get(input.objectId);
-			if (objectResult.code !== 0 || !objectResult.data) {
-				throw {
-					...(flowErrorFromEnvelope(objectResult) ?? {
-						code: objectResult.code === 404 ? 'not_found' : 'forbidden',
-						recoverable: false
+		// Overlap independent I/O: WASM fetch/compile, transfer-session chunk, object metadata GET,
+		// IndexedDB outbox handle, and cached head read all start immediately in parallel.
+		const loroPromise = loadLoro();
+		const outboxPromise = this.outbox(userId);
+		const cachedHeadPromise = readCachedHead(userId, input.objectId);
+		const transferPromise =
+			userId && typeof localStorage !== 'undefined'
+				? import('./block-transfer/session').then(({ transferSessions }) => {
+						transferSessions(this, userId, () => this.currentUserId());
 					})
-				} satisfies FlowError;
-			}
-			object = objectResult.data;
-		}
+				: Promise.resolve();
+		const objectPromise =
+			input.object && input.object.id === input.objectId
+				? Promise.resolve(input.object)
+				: this.get(input.objectId).then((objectResult) => {
+						if (objectResult.code !== 0 || !objectResult.data) {
+							throw {
+								...(flowErrorFromEnvelope(objectResult) ?? {
+									code: objectResult.code === 404 ? 'not_found' : 'forbidden',
+									recoverable: false
+								})
+							} satisfies FlowError;
+						}
+						return objectResult.data;
+					});
+
+		const [object, loro] = await Promise.all([objectPromise, loroPromise, transferPromise]);
 		if (input.signal.aborted) {
 			throw { code: 'not_found', recoverable: false } satisfies FlowError;
 		}
-
-		const loro = await loadLoro();
 		const { LoroDoc } = loro;
 		if (!apiClient.isAuthSessionEpoch(authEpoch) || this.currentUserId() !== userId)
 			throw { code: 'unauthenticated', recoverable: true } satisfies FlowError;
@@ -800,12 +805,12 @@ export class FlowObjectRepository {
 			}
 		};
 		const offline = new FlowOfflineSync(
-			await this.outbox(userId),
+			await outboxPromise,
 			session,
 			host,
 			this.options.offlineSync
 		);
-		await offline.load();
+		const [, cached] = await Promise.all([offline.load(), cachedHeadPromise]);
 
 		entry = new OpenEntry({
 			ownerUserId: userId,
@@ -833,7 +838,6 @@ export class FlowObjectRepository {
 		// snapshot loads, then gets overwritten wholesale by the first `onSnapshot` above. Not a
 		// second writable source -- `doc` is not mutated from this branch, only read for a
 		// display-only best-effort seed value that the projection re-derives from the real doc.
-		const cached = await readCachedHead(userId, input.objectId);
 		if (cached && !input.signal.aborted) {
 			projection.applyEngineDiff(
 				{ documentId: object.document_id } satisfies EngineDiff,

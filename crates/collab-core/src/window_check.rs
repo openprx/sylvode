@@ -849,8 +849,8 @@ struct Delta {
 
 impl Delta {
     fn add(&mut self, post: Option<&UnitFact>, pre: Option<&UnitFact>) {
-        let after = post.map(UnitFact::contribution).unwrap_or_default();
-        let before = pre.map(UnitFact::contribution).unwrap_or_default();
+        let after = post.map_or_default(UnitFact::contribution);
+        let before = pre.map_or_default(UnitFact::contribution);
         let times = if injected!(DeltaAppliedTwice) { 2 } else { 1 };
         self.share.blocks += times * (after.blocks - before.blocks);
         self.share.navigators += times * (after.navigators - before.navigators);

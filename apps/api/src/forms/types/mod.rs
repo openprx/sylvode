@@ -500,20 +500,17 @@ pub fn descriptor_document() -> Value {
 
 /// Trimmed non-empty strings of a JSON array member (options lists).
 fn string_list(raw: &Map<String, Value>, key: &str) -> Vec<String> {
-    raw.get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    item.as_str()
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                        .map(str::to_string)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    raw.get(key).and_then(Value::as_array).map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| {
+                item.as_str()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]

@@ -44,15 +44,18 @@ jobs:
         env:
           RUSTFLAGS: ""
         run: |
-          # 0.10.1 requires Path::is_empty, unavailable on the pinned Rust 1.97 toolchain.
+          # Pinned for reproducible CI runs.
           cargo install cargo-machete --locked --version 0.9.2
           cargo machete
 
       - name: SQLite exception guard controls
         run: bash scripts/test-verify-inactive-sqlite.sh
 
-      - name: Shellcheck deploy/tls
-        run: shellcheck deploy/tls/*.sh deploy/tls/tests/*.sh
+      - name: Shellcheck deploy/tls and install-runner
+        run: shellcheck deploy/tls/*.sh deploy/tls/tests/*.sh scripts/install-runner.sh scripts/test-install-runner.sh
+
+      - name: Runner one-click installer checks
+        run: bash scripts/test-install-runner.sh
 
       - name: Start script configuration checks
         run: bash scripts/test-start-config.sh

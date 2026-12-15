@@ -629,7 +629,7 @@ impl Config {
                     ));
                 }
                 let surface = if let Some(entry) = cfg.bots.iter().find(|b| same_bot(&b.bot_id, &bot)) {
-                    let workspace = entry.workspace_id.as_deref().map(str::trim).unwrap_or_default();
+                    let workspace = entry.workspace_id.as_deref().map_or_default(str::trim);
                     match uuid::Uuid::parse_str(workspace) {
                         Ok(parsed) if !parsed.is_nil() => {}
                         _ => {
@@ -2454,7 +2454,8 @@ url = "http://127.0.0.1:9000/hook"
         assert!(!config.runner.cli.codex.hooks);
         assert_eq!(settings.process_names, ["codex", "node"]);
         assert!(config.runner.cli_settings("opencode").is_some());
-        assert!(config.runner.cli_settings("agy").is_some());
+        let agy_settings = config.runner.cli_settings("agy").expect("agy settings");
+        assert_eq!(agy_settings.process_names, ["agy", "antigravity"]);
         for preset in [
             "prx",
             "gemini",

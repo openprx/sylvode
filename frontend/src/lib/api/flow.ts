@@ -1348,12 +1348,14 @@ const listObjectsInFlight = new Map<
 	string,
 	{ epoch: number; promise: Promise<ApiResult<FlowObjectListResponse>> }
 >();
+const objectReadInflight = new Map<string, Promise<ApiResult<FlowObjectView>>>();
 
 /** Clears cached `listObjects` responses and in-flight entries (for one scope or all scopes). */
 export function clearFlowListObjectsCache(scopeId?: string): void {
 	if (!scopeId) {
 		listObjectsCache.clear();
 		listObjectsInFlight.clear();
+		objectReadInflight.clear();
 		return;
 	}
 	for (const key of listObjectsCache.keys()) {
@@ -1608,6 +1610,22 @@ export const flowApi = {
 		signal?: AbortSignal
 	): Promise<ApiResult<FlowObjectView>> {
 		const qs = buildQuery({ at_seq: query.at_seq, render: query.render });
+		// Coalesce concurrent in-flight plain object reads issued together by +layout.ts,
+		// FlowObjectPage, and FlowPageHeader during the same navigation, without caching
+		// responses across sequential reads so stale-frontier retries always see fresh state.
+		if (!qs && !signal) {
+			const epoch = apiClient.getAuthSessionEpoch();
+			const cacheKey = `${epoch}:${objectId}`;
+			const inflight = objectReadInflight.get(cacheKey);
+			if (inflight) return inflight;
+			const pending = apiClient
+				.request<FlowObjectView>('GET', `/api/v2/flow/objects/${objectId}`, undefined, true, {})
+				.finally(() => {
+					objectReadInflight.delete(cacheKey);
+				});
+			objectReadInflight.set(cacheKey, pending);
+			return pending;
+		}
 		return apiClient.request<FlowObjectView>(
 			'GET',
 			`/api/v2/flow/objects/${objectId}${qs}`,

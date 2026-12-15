@@ -35,7 +35,7 @@ export const LoroUndoPlugin = (props: LoroUndoPluginProps): Plugin => {
 					isUndoing: { current: false }
 				};
 			},
-			apply: (_tr, state, oldEditorState) => {
+			apply: (tr, state, oldEditorState) => {
 				const undoState = loroUndoPluginKey.getState(oldEditorState);
 				const loroState = loroSyncPluginKey.getState(oldEditorState);
 				if (!undoState || !loroState) {
@@ -44,7 +44,9 @@ export const LoroUndoPlugin = (props: LoroUndoPluginProps): Plugin => {
 
 				const canUndo = undoState.undoManager.canUndo();
 				const canRedo = undoState.undoManager.canRedo();
-				{
+				// Only capture pre-edit WASM cursors on doc-mutating transactions; non-doc transactions
+				// (cursor moves, presence updates, appended sync metadata) never trigger undoManager.onPush.
+				if (tr.docChanged) {
 					const { anchor, focus } = convertPmSelectionToCursors(
 						oldEditorState.doc,
 						oldEditorState.selection,
@@ -54,6 +56,9 @@ export const LoroUndoPlugin = (props: LoroUndoPluginProps): Plugin => {
 						anchor: anchor ?? null,
 						focus: focus ?? null
 					};
+				}
+				if (canUndo === state.canUndo && canRedo === state.canRedo) {
+					return state;
 				}
 				return {
 					...state,

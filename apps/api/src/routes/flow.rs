@@ -75,15 +75,20 @@ pub struct FlowQuery<T>(pub T);
 
 impl<T, S> axum::extract::FromRequestParts<S> for FlowQuery<T>
 where
-    T: serde::de::DeserializeOwned,
+    T: serde::de::DeserializeOwned + Send,
     S: Send + Sync,
 {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        Query::<T>::try_from_uri(&parts.uri)
-            .map(|Query(value)| Self(value))
-            .map_err(|rejection| ApiError::invalid_update(rejection.body_text()))
+    fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Self::Rejection>> {
+        std::future::ready(
+            Query::<T>::try_from_uri(&parts.uri)
+                .map(|Query(value)| Self(value))
+                .map_err(|rejection| ApiError::invalid_update(rejection.body_text())),
+        )
     }
 }
 

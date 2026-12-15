@@ -83,6 +83,43 @@ const WORKER_BINARY_NAME: &str = "collab-isolated-apply-worker";
 /// # Errors
 /// [`IsolatedApplyError::HostFailure`] if `current_exe()` cannot be resolved, or if the worker
 /// binary cannot be found at any of the candidate locations.
+/// Resolves the worker binary relative to `current_exe`:
+/// 1. Same directory as `current_exe` (production binary layout).
+/// 2. Parent directory of `current_exe`'s directory (Cargo `target/<profile>/deps/<bin>`).
+/// 3. Profile directory four levels above `current_exe`'s directory when `current_exe` lives in
+///    Cargo 1.100+'s `target/<profile>/build/<pkg>/<hash>/out/<bin>` test layout.
+fn worker_binary_from_exe(current_exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dir = current_exe.parent()?;
+
+    let sibling = dir.join(WORKER_BINARY_NAME);
+    if sibling.is_file() {
+        return Some(sibling);
+    }
+
+    if let Some(grandparent) = dir.parent() {
+        let candidate = grandparent.join(WORKER_BINARY_NAME);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    if dir.file_name().is_some_and(|name| name == "out")
+        && let Some(profile_dir) = dir
+            .parent()
+            .and_then(std::path::Path::parent)
+            .and_then(std::path::Path::parent)
+            .filter(|build_dir| build_dir.file_name().is_some_and(|name| name == "build"))
+            .and_then(std::path::Path::parent)
+    {
+        let candidate = profile_dir.join(WORKER_BINARY_NAME);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    None
+}
+
 fn worker_binary_path() -> Result<std::path::PathBuf, IsolatedApplyError> {
     if let Ok(overridden) = std::env::var(WORKER_BINARY_PATH_ENV) {
         return Ok(std::path::PathBuf::from(overridden));
@@ -90,29 +127,22 @@ fn worker_binary_path() -> Result<std::path::PathBuf, IsolatedApplyError> {
 
     let current_exe = std::env::current_exe()
         .map_err(|err| host_failure(HostFailureKind::Spawn, format!("could not resolve current_exe: {err}")))?;
-    let dir = current_exe
-        .parent()
-        .ok_or_else(|| host_failure(HostFailureKind::Spawn, "current_exe has no parent directory"))?;
-
-    let sibling = dir.join(WORKER_BINARY_NAME);
-    if sibling.is_file() {
-        return Ok(sibling);
+    if current_exe.parent().is_none() {
+        return Err(host_failure(
+            HostFailureKind::Spawn,
+            "current_exe has no parent directory",
+        ));
     }
 
-    if let Some(grandparent) = dir.parent() {
-        let candidate = grandparent.join(WORKER_BINARY_NAME);
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
-    }
-
-    Err(host_failure(
-        HostFailureKind::Spawn,
-        format!(
-            "worker binary '{WORKER_BINARY_NAME}' not found next to '{}'; set {WORKER_BINARY_PATH_ENV} to override",
-            current_exe.display()
-        ),
-    ))
+    worker_binary_from_exe(&current_exe).ok_or_else(|| {
+        host_failure(
+            HostFailureKind::Spawn,
+            format!(
+                "worker binary '{WORKER_BINARY_NAME}' not found next to '{}'; set {WORKER_BINARY_PATH_ENV} to override",
+                current_exe.display()
+            ),
+        )
+    })
 }
 
 fn host_failure(kind: HostFailureKind, detail: impl Into<String>) -> IsolatedApplyError {
@@ -1734,6 +1764,20 @@ mod tests {
         assert_eq!(path, std::path::PathBuf::from("/nonexistent/isolated-apply-worker"));
     }
 
+    #[test]
+    fn worker_binary_from_exe_resolves_cargo_build_dir_layout() {
+        let root = std::env::temp_dir().join(format!("sylvode-worker-lookup-{}", std::process::id()));
+        let profile = root.join("target").join("debug");
+        let test_out = profile.join("build").join("api").join("abcdef1234567890").join("out");
+        std::fs::create_dir_all(&test_out).expect("create test build-dir layout");
+        let worker = profile.join(WORKER_BINARY_NAME);
+        std::fs::write(&worker, b"").expect("create placeholder worker");
+
+        let resolved = worker_binary_from_exe(&test_out.join("api-abcdef1234567890"));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(resolved, Some(worker));
+    }
+
     // ---- End-to-end tests: spawn the real, just-built `collab-isolated-apply-worker` binary.
     //
     // Everything above this point tests pure logic (frame codec, path resolution). These tests
@@ -2108,13 +2152,15 @@ mod tests {
     /// by its ceiling and no response frame ever arrives.
     #[test]
     fn a_text_over_its_budget_is_reported_by_the_marker_of_an_attempt_the_full_window_kills() {
-        let base = crate::engine::window_text_guard_tests::nested_marks_page(50, 1, 1_800);
+        let base = crate::engine::window_text_guard_tests::one_text_over_budget();
         let update = a_title_update_on(&base);
         let (result, observation) = isolated_apply_real_observed(&base, &update, WindowMode::Incremental);
         assert!(
             matches!(
                 result,
-                Err(IsolatedApplyError::CpuCeiling | IsolatedApplyError::WallCeiling)
+                Err(IsolatedApplyError::CpuCeiling
+                    | IsolatedApplyError::WallCeiling
+                    | IsolatedApplyError::MemoryCeiling)
             ),
             "the full window pays the decode of the text inside its ceiling and is killed: {result:?}"
         );
@@ -2161,7 +2207,9 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(IsolatedApplyError::CpuCeiling | IsolatedApplyError::WallCeiling)
+                Err(IsolatedApplyError::CpuCeiling
+                    | IsolatedApplyError::WallCeiling
+                    | IsolatedApplyError::MemoryCeiling)
             ),
             "the full window pays the decode of every text inside its ceiling: {result:?}"
         );

@@ -480,7 +480,7 @@ fn unsupported_block_maps_cannot_grow_a_page_through_the_incremental_window() {
                 "the incremental window accepted a page of {items} items over its budget {budget}"
             );
         } else if first_fallback.is_none() {
-            first_fallback = Some((step, judged.fallback.clone(), list_len(&base), items, budget));
+            first_fallback = Some((step, judged.fallback, list_len(&base), items, budget));
         }
     }
     println!("unsupported maps: {incremental_accepts} incremental accepts, first fallback {first_fallback:?}");

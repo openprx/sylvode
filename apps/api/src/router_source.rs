@@ -16,10 +16,7 @@ pub fn files() -> Vec<(String, String)> {
     paths
         .iter()
         .map(|path| {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
             (name, std::fs::read_to_string(path).expect("a router file is readable"))
         })
         .collect()

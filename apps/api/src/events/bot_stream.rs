@@ -1510,13 +1510,15 @@ fn presented_bot_token_hash(headers: &HeaderMap) -> Option<String> {
     })
 }
 
+// Boxed directly because every caller places this in `Result<_, Box<Response>>` (`clippy::result_large_err`).
+#[allow(clippy::unnecessary_box_returns)]
 fn json_error(
     status: StatusCode,
     error: &'static str,
     message: &str,
     summary: &'static str,
     retry_after: Option<u64>,
-) -> Response {
+) -> Box<Response> {
     let code = i32::from(status.as_u16());
     let body = json!({
         "code": code,
@@ -1538,7 +1540,7 @@ fn json_error(
         business_code: code,
         error_summary: Some(summary),
     });
-    response
+    Box::new(response)
 }
 
 fn sse_response(body: Body) -> Response {
@@ -1565,7 +1567,7 @@ async fn resolve_project_filter(
     access: &BotProjectAccess,
     requested_id: Option<Uuid>,
     requested_key: Option<&str>,
-) -> Result<Option<Uuid>, Response> {
+) -> Result<Option<Uuid>, Box<Response>> {
     if requested_id.is_none() && requested_key.is_none() {
         return Ok(None);
     }
@@ -1662,11 +1664,12 @@ pub async fn events_stream(
     request: Request,
 ) -> Response {
     match open(&state, &ctx, request).await {
-        Ok(response) | Err(response) => response,
+        Ok(response) => response,
+        Err(response) => *response,
     }
 }
 
-async fn open(state: &AppState, ctx: &Arc<BotStreamContext>, request: Request) -> Result<Response, Response> {
+async fn open(state: &AppState, ctx: &Arc<BotStreamContext>, request: Request) -> Result<Response, Box<Response>> {
     let (parts, _body) = request.into_parts();
 
     if query_carries_credential(parts.uri.query().unwrap_or("")) {

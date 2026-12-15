@@ -688,8 +688,7 @@ pub async fn actor_display_name<C: ConnectionTrait>(db: &C, actor_id: Uuid) -> R
     ))
     .one(db)
     .await?
-    .map(|row| row.name)
-    .unwrap_or_default();
+    .map_or_default(|row| row.name);
     Ok(name
         .chars()
         .filter(|ch| !ch.is_control())
@@ -719,15 +718,12 @@ pub fn to_json(mentions: &[Mention]) -> Value {
 /// Reads a stored `mentions` value; entries that are not `{id, label}` are ignored.
 #[must_use]
 pub fn from_json(value: &Value) -> Vec<Mention> {
-    value
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| serde_json::from_value::<Mention>(item.clone()).ok())
-                .collect()
-        })
-        .unwrap_or_default()
+    value.as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| serde_json::from_value::<Mention>(item.clone()).ok())
+            .collect()
+    })
 }
 
 /// The ids of `mentions`.

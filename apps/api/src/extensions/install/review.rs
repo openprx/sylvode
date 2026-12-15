@@ -50,8 +50,7 @@ pub async fn existing_of(
     let active_requests = generations
         .iter()
         .find(|generation| Some(generation.generation) == row.active_generation && generation.status == "approved")
-        .map(|generation| generation.requested_capabilities.iter().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|generation| generation.requested_capabilities.iter().cloned().collect());
     Ok(ExistingState {
         next_generation: generations
             .iter()

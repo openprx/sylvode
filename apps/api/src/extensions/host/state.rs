@@ -185,8 +185,8 @@ fn parse_json(text: &str) -> Result<Value, types::CallError> {
 impl types::Host for HostState {}
 
 impl ctx::Host for HostState {
-    async fn current(&mut self) -> wasmtime::Result<ctx::Invocation> {
-        Ok(ctx::Invocation {
+    fn current(&mut self) -> impl Future<Output = wasmtime::Result<ctx::Invocation>> {
+        std::future::ready(Ok(ctx::Invocation {
             principal_kind: types::PrincipalKind::User,
             actor: self.info.actor.clone(),
             workspace: self.info.workspace.clone(),
@@ -196,7 +196,7 @@ impl ctx::Host for HostState {
             action: self.info.action.clone(),
             locale: "en".to_string(),
             request_id: self.info.request_id.clone(),
-        })
+        }))
     }
 }
 
@@ -270,17 +270,17 @@ impl wit_catalogue::Host for HostState {
 
 impl log::Host for HostState {
     /// Counts the line and drops it: guest text is never written (contract §5, SF-10).
-    async fn emit(&mut self, _level: log::LogLevel, _message: String) -> wasmtime::Result<()> {
+    fn emit(&mut self, _level: log::LogLevel, _message: String) -> impl Future<Output = wasmtime::Result<()>> {
         self.log_lines = (self.log_lines + 1).min(LOG_LINES_MAX);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
 impl clock::Host for HostState {
-    async fn now_ms(&mut self) -> wasmtime::Result<u64> {
+    fn now_ms(&mut self) -> impl Future<Output = wasmtime::Result<u64>> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
-        Ok(now)
+        std::future::ready(Ok(now))
     }
 }

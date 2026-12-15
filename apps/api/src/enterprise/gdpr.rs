@@ -218,7 +218,7 @@ pub async fn request_gdpr_export(
     req: Option<Json<GdprSubjectRequest>>,
 ) -> Result<impl IntoResponse, ApiError> {
     let bot = bot.map(|Extension(ctx)| ctx);
-    let req = req.map(|Json(r)| r).unwrap_or_default();
+    let req = req.map_or_default(|Json(r)| r);
     let (actor_id, role, is_bot) =
         require_workspace_access_from_auth(&state, &claims, bot.as_ref(), workspace_id).await?;
 
@@ -544,7 +544,7 @@ pub async fn request_gdpr_erasure(
     req: Option<Json<GdprSubjectRequest>>,
 ) -> Result<impl IntoResponse, ApiError> {
     let bot = bot.map(|Extension(ctx)| ctx);
-    let req = req.map(|Json(r)| r).unwrap_or_default();
+    let req = req.map_or_default(|Json(r)| r);
     let actor_id = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::Unauthorized("invalid access token".into()))?;
     let subject_user_id = req.subject_user_id.unwrap_or(actor_id);
     let is_self_erasure = subject_user_id == actor_id;

@@ -12,9 +12,10 @@
 // Runs after `vite build`; see the frontend `build` script.
 
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 
 const buildDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'build');
 const indexPath = join(buildDir, 'index.html');
@@ -57,7 +58,28 @@ const bootstrapUrl = `${entryDir}bootstrap.${digest}.js`;
 // `entryDir` is a URL path; map it back onto the build directory to write the file.
 const bootstrapPath = join(buildDir, bootstrapUrl.replace(/^.*?\/_app\//, '_app/'));
 
+const updatedHtml = html.replace(match, `<script src="${bootstrapUrl}"></script>`);
 writeFileSync(bootstrapPath, code, 'utf8');
-writeFileSync(indexPath, html.replace(match, `<script src="${bootstrapUrl}"></script>`), 'utf8');
+writeFileSync(indexPath, updatedHtml, 'utf8');
+
+// adapter-static with `precompress: true` writes index.html.{gz,br} before this
+// post-build step runs. Refresh those sidecars (and compress the new bootstrap
+// file) so nginx `gzip_static on` never serves a stale pre-externalisation copy
+// containing the inline <script> blocked by `script-src 'self'`.
+const brotliOptions = {
+	params: {
+		[zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+		[zlibConstants.BROTLI_PARAM_QUALITY]: zlibConstants.BROTLI_MAX_QUALITY
+	}
+};
+
+if (existsSync(`${indexPath}.gz`)) {
+	writeFileSync(`${indexPath}.gz`, gzipSync(updatedHtml, { level: 9 }));
+	writeFileSync(`${bootstrapPath}.gz`, gzipSync(code, { level: 9 }));
+}
+if (existsSync(`${indexPath}.br`)) {
+	writeFileSync(`${indexPath}.br`, brotliCompressSync(updatedHtml, brotliOptions));
+	writeFileSync(`${bootstrapPath}.br`, brotliCompressSync(code, brotliOptions));
+}
 
 console.log(`externalised SvelteKit bootstrap -> ${bootstrapUrl}`);

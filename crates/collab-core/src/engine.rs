@@ -211,7 +211,7 @@ fn map_loro_error(err: &loro::LoroError, node_id: &str) -> CollabError {
 /// unsigned integer formatting through that generic, allocating-per-`write_str`-call path instead
 /// of `usize::to_string`'s specialized fast path. Using `to_string` (fast path) plus a manual
 /// left-pad keeps the identical output with meaningfully less per-call overhead.
-fn zero_padded_order_key(position: usize) -> String {
+pub(crate) fn zero_padded_order_key(position: usize) -> String {
     let digits = position.to_string();
     if digits.len() >= 8 {
         return digits;

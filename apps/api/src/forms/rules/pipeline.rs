@@ -96,8 +96,7 @@ pub async fn run(
     let submitted: BTreeSet<String> = input
         .values
         .as_object()
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|map| map.keys().cloned().collect());
     let NormalizedValues {
         values,
         unmet_required_fields,
@@ -126,8 +125,7 @@ pub async fn run(
         let prior = input
             .existing
             .and_then(Value::as_object)
-            .map(|v| cel_record(&plan, v, &ctx.denied_read_fields))
-            .unwrap_or_default();
+            .map_or_default(|v| cel_record(&plan, v, &ctx.denied_read_fields));
         record.insert("prior", Value::Object(prior));
     }
     let mut errors = FieldErrors::default();
@@ -545,7 +543,7 @@ fn cel_record(plan: &FormPlan, values: &Map<String, Value>, denied: &BTreeSet<St
 
 fn cel_user(caller: &RuleCaller) -> Value {
     json!({
-        "id": caller.actor_id.map(|id| id.to_string()).unwrap_or_default(),
+        "id": caller.actor_id.map_or_default(|id| id.to_string()),
         "role": caller.role,
     })
 }

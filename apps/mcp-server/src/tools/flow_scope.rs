@@ -452,8 +452,7 @@ pub(crate) async fn prepare_core(client: &SylvodeClient, name: &str, args: &Valu
     let suffix = query
         .query()
         .filter(|value| !value.is_empty())
-        .map(|value| format!("?{value}"))
-        .unwrap_or_default();
+        .map_or_default(|value| format!("?{value}"));
     let object = object_id.as_deref();
     let (path, body) = match name {
         "objects.get" => (

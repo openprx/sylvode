@@ -362,8 +362,7 @@ async fn export_records_for_form(
             for field in &selected_fields {
                 let display = readable_values
                     .get(&field.key)
-                    .map(|value| export_field_text(&field.field_type, value, locale))
-                    .unwrap_or_default();
+                    .map_or_default(|value| export_field_text(&field.field_type, value, locale));
                 values.insert(field.key.clone(), display);
             }
             ExportRecordRowResponse {
@@ -2338,22 +2337,18 @@ fn import_row_errors(error: &ApiError, row: usize) -> Vec<Value> {
     else {
         return Vec::new();
     };
-    details
-        .get("errors")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .map(|item| {
-                    let mut item = item.clone();
-                    if let Some(object) = item.as_object_mut() {
-                        object.insert("row".to_string(), json!(row));
-                    }
-                    item
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    details.get("errors").and_then(Value::as_array).map_or_default(|items| {
+        items
+            .iter()
+            .map(|item| {
+                let mut item = item.clone();
+                if let Some(object) = item.as_object_mut() {
+                    object.insert("row".to_string(), json!(row));
+                }
+                item
+            })
+            .collect()
+    })
 }
 
 async fn preview_import_row(

@@ -497,16 +497,13 @@ impl TrustScoreService {
 }
 
 pub fn parse_domains(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|v| v.as_str())
-                .map(ToOwned::to_owned)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
+    value.as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(ToOwned::to_owned)
+            .collect::<Vec<_>>()
+    })
 }
 
 pub fn parse_participant_type(value: &str) -> ParticipantType {

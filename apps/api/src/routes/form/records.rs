@@ -222,8 +222,7 @@ async fn create_record_for_form_in_slots(
         .scope(Box::pin(async {
             let family = parent
                 .as_ref()
-                .map(|link| std::slice::from_ref(&link.parent))
-                .unwrap_or_default();
+                .map_or_default(|link| std::slice::from_ref(&link.parent));
             let forms = std::iter::once(form.id)
                 .chain(family.iter().map(|p| p.form.id))
                 .collect::<Vec<_>>();
@@ -1244,16 +1243,13 @@ async fn write_record_update(
             )?;
             let denied_read_fields = denied_read_field_keys_with_conn(tx, form.id, role).await?;
             ensure_read_only_untouched(&form.schema, &values, Some(&record.values), &denied_read_fields)?;
-            let submitted_denied = values
-                .as_object()
-                .map(|submitted| {
-                    submitted
-                        .keys()
-                        .filter(|key| denied_read_fields.contains(*key))
-                        .cloned()
-                        .collect::<BTreeSet<_>>()
-                })
-                .unwrap_or_default();
+            let submitted_denied = values.as_object().map_or_default(|submitted| {
+                submitted
+                    .keys()
+                    .filter(|key| denied_read_fields.contains(*key))
+                    .cloned()
+                    .collect::<BTreeSet<_>>()
+            });
             let formula = input
                 .formula
                 .as_ref()

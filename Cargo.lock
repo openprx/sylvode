@@ -138,7 +138,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "collab-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -1145,12 +1145,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "diff"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8"
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1196,9 +1190,9 @@ dependencies = [
 
 [[package]]
 name = "email-encoding"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
+checksum = "3a39e1f97267413d1585683852a5abb1dd99046e53ad175512f193565a1edc2b"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -1289,7 +1283,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1377,7 +1371,7 @@ dependencies = [
 
 [[package]]
 name = "flow-loro-bench"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "collab-core",
@@ -1588,9 +1582,9 @@ dependencies = [
 
 [[package]]
 name = "generic-btree"
-version = "0.10.8"
+version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81c1f4752b6bdab6bb44ef67e713ddb2373ed04f73b1772ddf98294259c2fe0b"
+checksum = "3fc692835f5ce9d9d92b438641b9620608148bfd3a20551048771c262b8c4df3"
 dependencies = [
  "arref",
  "heapless 0.9.3",
@@ -1767,16 +1761,6 @@ dependencies = [
  "rustc_version",
  "serde",
  "spin",
- "stable_deref_trait",
-]
-
-[[package]]
-name = "heapless"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
-dependencies = [
- "hash32 0.3.1",
  "stable_deref_trait",
 ]
 
@@ -2312,9 +2296,9 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "lettre"
-version = "0.11.24"
+version = "0.11.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f294f3d7cdb313e578acef7d7727d4e8d897e0fcd0d6d58c19959cec95073f19"
+checksum = "35263186e88019728d6587ceb8f70b0ce8fd1b9eb53de5b0707fbf9aecff237e"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2415,12 +2399,12 @@ dependencies = [
 
 [[package]]
 name = "loro"
-version = "1.19.1"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+version = "1.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07251d40f7fbadffb11d33f9d85343293fdc65fe91c27118bc3586f1a70185f1"
 dependencies = [
  "bytes",
  "enum-as-inner 0.6.1",
- "generic-btree",
  "loro-common",
  "loro-delta",
  "loro-internal",
@@ -2431,8 +2415,9 @@ dependencies = [
 
 [[package]]
 name = "loro-common"
-version = "1.19.0"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+version = "1.21.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "689dcbd339c901e86231d1a4062b5e9c0e60647d49feeca2151ff6a0dac0cebb"
 dependencies = [
  "arbitrary",
  "enum-as-inner 0.6.1",
@@ -2449,19 +2434,21 @@ dependencies = [
 
 [[package]]
 name = "loro-delta"
-version = "1.19.0"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+version = "1.21.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6e24741119033574387c2412a50fe5ce044254407ac888dd97854858f77d67b"
 dependencies = [
  "arrayvec",
  "enum-as-inner 0.5.1",
  "generic-btree",
- "heapless 0.8.0",
+ "heapless 0.9.3",
 ]
 
 [[package]]
 name = "loro-internal"
-version = "1.19.2"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+version = "1.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c48b4da3b72cbfa4ad68c6761a1e8ba79c26388fd17111f8a4483c27478eec5"
 dependencies = [
  "append-only-bytes",
  "arref",
@@ -2488,7 +2475,6 @@ dependencies = [
  "once_cell",
  "parking_lot",
  "postcard",
- "pretty_assertions",
  "rand 0.8.6",
  "rustc-hash",
  "serde",
@@ -2504,8 +2490,9 @@ dependencies = [
 
 [[package]]
 name = "loro-kv-store"
-version = "1.19.1"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+version = "1.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28e32fed656fc7bcfc34057b44027f7876f6414b827cacf3fa8fc0b619b0622d"
 dependencies = [
  "bytes",
  "ensure-cov",
@@ -2521,7 +2508,8 @@ dependencies = [
 [[package]]
 name = "loro-rle"
 version = "1.6.0"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76400c3eea6bb39b013406acce964a8db39311534e308286c8d8721baba8ee20"
 dependencies = [
  "append-only-bytes",
  "num",
@@ -2537,7 +2525,8 @@ checksum = "3f3d053a135388e6b1df14e8af1212af5064746e9b87a06a345a7a779ee9695a"
 [[package]]
 name = "loro_fractional_index"
 version = "1.18.0"
-source = "git+https://github.com/g1e2x87/loro?rev=e903400e063c617e0639374468d4b1fe3c3c260b#e903400e063c617e0639374468d4b1fe3c3c260b"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab66fa924d1686474de690d7842dc27a19aed96fd35308d3d6d4355c27d3f4d3"
 dependencies = [
  "once_cell",
  "rand 0.8.6",
@@ -2555,9 +2544,6 @@ name = "lz4_flex"
 version = "0.11.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "373f5eceeeab7925e0c1098212f2fbc4d416adec9d35051a6ab251e824c1854a"
-dependencies = [
- "twox-hash",
-]
 
 [[package]]
 name = "mac_address"
@@ -2593,7 +2579,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcp-server"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "api",
@@ -3103,7 +3089,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "jsonwebtoken",
  "lettre",
@@ -3169,16 +3155,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
-]
-
-[[package]]
-name = "pretty_assertions"
-version = "1.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ae130e2f271fbc2ac3a40fb1d07180839cdbbe443c7a27e1e3c13c5cac0116d"
-dependencies = [
- "diff",
- "yansi",
 ]
 
 [[package]]
@@ -3342,7 +3318,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3755,7 +3731,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4522,7 +4498,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sv-credential"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "serde",
  "serde_path_to_error",
@@ -4532,7 +4508,7 @@ dependencies = [
 
 [[package]]
 name = "sv-index"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -4548,7 +4524,7 @@ dependencies = [
 
 [[package]]
 name = "sv-layout"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -4559,7 +4535,7 @@ dependencies = [
 
 [[package]]
 name = "sv-package"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "ring",
@@ -4574,7 +4550,7 @@ dependencies = [
 
 [[package]]
 name = "sv-rules"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "cel",
  "regex",
@@ -4585,11 +4561,11 @@ dependencies = [
 
 [[package]]
 name = "sv-service"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "sylvode-prereq"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "reqwest",
  "semver",
@@ -4601,7 +4577,7 @@ dependencies = [
 
 [[package]]
 name = "sylvode-runner"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -4704,7 +4680,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5138,12 +5114,6 @@ dependencies = [
  "sha1",
  "thiserror 2.0.18",
 ]
-
-[[package]]
-name = "twox-hash"
-version = "2.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5283634e518fe9e82c7b20520bb4bc209009fd16c82077c802f8111ecbb0117a"
 
 [[package]]
 name = "typed-arena"
@@ -5829,7 +5799,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6150,7 +6120,7 @@ dependencies = [
 
 [[package]]
 name = "worker"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "api",

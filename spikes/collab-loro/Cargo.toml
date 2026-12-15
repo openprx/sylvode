@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 collab-shared = { path = "../collab-shared" }
-loro = "=1.19.1"
+loro = "=1.21.1"
 
 [lints]
 workspace = true

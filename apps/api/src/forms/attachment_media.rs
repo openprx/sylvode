@@ -138,7 +138,7 @@ fn attachment_field_policy(schema: &Value, field_key: &str) -> Option<Attachment
     let accept = attachment
         .get("accept")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(Value::as_str)
@@ -146,8 +146,7 @@ fn attachment_field_policy(schema: &Value, field_key: &str) -> Option<Attachment
                 .filter(|item| !item.is_empty())
                 .map(str::to_ascii_lowercase)
                 .collect::<BTreeSet<_>>()
-        })
-        .unwrap_or_default();
+        });
     let max_size_bytes = attachment
         .get("max_size_mb")
         .and_then(attachment_max_size_mb)
@@ -155,8 +154,7 @@ fn attachment_field_policy(schema: &Value, field_key: &str) -> Option<Attachment
     let storage_policy = attachment
         .get("storage_policy")
         .and_then(Value::as_str)
-        .map(AttachmentStoragePolicy::from_schema)
-        .unwrap_or_default();
+        .map_or_default(AttachmentStoragePolicy::from_schema);
     let preview_enabled = attachment.get("preview").and_then(Value::as_bool).unwrap_or(true);
     let preview_max_dimension = attachment
         .get("preview_max_dimension")

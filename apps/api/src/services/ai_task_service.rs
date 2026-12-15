@@ -2054,8 +2054,7 @@ mod active_status_literal_tests {
         for file in files {
             let relative = file
                 .strip_prefix(&root)
-                .map(|path| path.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
+                .map_or_default(|path| path.to_string_lossy().replace('\\', "/"));
             // This file spells the needles out in its own tests only through `format!`.
             let text = std::fs::read_to_string(&file).expect("source file is readable");
             if needles.iter().any(|needle| text.contains(needle.as_str())) && !ALLOWED.contains(&relative.as_str()) {

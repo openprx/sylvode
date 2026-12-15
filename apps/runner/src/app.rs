@@ -113,8 +113,7 @@ fn flag_value(args: &[OsString], flag: &str) -> String {
     args.iter()
         .position(|arg| arg == flag)
         .and_then(|at| args.get(at + 1))
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|value| value.to_string_lossy().into_owned())
 }
 
 /// `sessions`, `release KEY`, each with an optional `--config PATH`.

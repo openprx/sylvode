@@ -907,8 +907,7 @@ fn map_baserow_field(
                         .or_else(|| item.get("name"))
                         .and_then(Value::as_str)
                         .or_else(|| item.as_str())
-                        .map(sanitize_text)
-                        .unwrap_or_default();
+                        .map_or_default(sanitize_text);
                     if raw_val.is_empty() {
                         continue;
                     }
@@ -1113,16 +1112,11 @@ fn parse_xlsform_choices(
             .get("list_name")
             .or_else(|| obj.get("list name"))
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
+            .map_or_default(str::trim);
         if list_name.is_empty() {
             continue;
         }
-        let raw_name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
+        let raw_name = obj.get("name").and_then(Value::as_str).map_or_default(str::trim);
         if raw_name.is_empty() {
             continue;
         }
@@ -1290,11 +1284,7 @@ fn convert_xlsform(root: &Value, license: &str) -> Result<ConvertedTemplate> {
         let Some(obj) = row.as_object() else {
             continue;
         };
-        let raw_type = obj
-            .get("type")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
+        let raw_type = obj.get("type").and_then(Value::as_str).map_or_default(str::trim);
         if raw_type.is_empty() {
             continue;
         }

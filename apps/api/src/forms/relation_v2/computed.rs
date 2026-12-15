@@ -172,8 +172,7 @@ pub async fn apply(
         .schema
         .get("fields")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     if !defs.iter().any(|f| f["type"] == "computed") {
         return Ok(());
     }

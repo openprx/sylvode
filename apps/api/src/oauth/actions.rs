@@ -764,7 +764,7 @@ async fn execute_endpoint(
 ) -> Response {
     match handle_execute(&state, &ctx, &uri, &headers, &body).await {
         Ok(response) => response,
-        Err(error) => error,
+        Err(error) => *error,
     }
 }
 
@@ -774,11 +774,13 @@ async fn handle_execute(
     uri: &Uri,
     headers: &HeaderMap,
     body: &[u8],
-) -> Result<Response, Response> {
+) -> Result<Response, Box<Response>> {
     let started = Instant::now();
-    let with_metadata = |error: OAuthBearerError| match &ctx.resource_metadata {
-        Some(url) => error.with_resource_metadata(url.as_str()).into_response(),
-        None => error.into_response(),
+    let with_metadata = |error: OAuthBearerError| {
+        Box::new(match &ctx.resource_metadata {
+            Some(url) => error.with_resource_metadata(url.as_str()).into_response(),
+            None => error.into_response(),
+        })
     };
 
     if query_carries_access_token(uri.query().unwrap_or("")) {
@@ -790,7 +792,7 @@ async fn handle_execute(
 
     let validated = validate_access_token(&state.db, token, AudienceRule::Api(ForwardCredential::absent()))
         .await
-        .map_err(|failure| failure.to_error(ctx.resource_metadata.as_deref()).into_response())?;
+        .map_err(|failure| Box::new(failure.to_error(ctx.resource_metadata.as_deref()).into_response()))?;
 
     if let Err(limited) = check_grant_rate_limit(validated.grant_id) {
         return Err(with_metadata(OAuthBearerError::from(limited)));
@@ -825,7 +827,7 @@ async fn handle_execute(
     .await
     {
         tracing::error!(request_id = %request_id, %err, "failed to record oauth action operation log");
-        return Err(OAuthBearerError::server_error().into_response());
+        return Err(Box::new(OAuthBearerError::server_error().into_response()));
     }
 
     Ok(response)

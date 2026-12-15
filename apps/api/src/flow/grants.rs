@@ -905,7 +905,7 @@ async fn apply_in_transaction(
                     "object_id": object_id,
                     "principal_kind": kind.as_str(),
                     "principal_id": id,
-                    "old_level": explicit_before.map_or(PermissionLevel::Denied, |level| level).as_wire(),
+                    "old_level": explicit_before.unwrap_or(PermissionLevel::Denied).as_wire(),
                     "new_level": after_level.as_wire(),
                 }),
             ));

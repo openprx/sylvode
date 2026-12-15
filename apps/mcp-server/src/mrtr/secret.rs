@@ -81,8 +81,7 @@ fn record_url(public_url: &str, workspace: &str, project: &str, record: &str) ->
 fn joined_labels(data: &Value) -> String {
     data.get("labels")
         .and_then(Value::as_array)
-        .map(|labels| labels.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
-        .unwrap_or_default()
+        .map_or_default(|labels| labels.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
 }
 
 async fn prompt(ctx: &CallContext<'_>, env: &Env<'_>, name: &str, original: &Value, data: &Value) -> Outcome {
@@ -297,8 +296,7 @@ pub(super) async fn retry(
     let keys = data
         .get("keys")
         .and_then(Value::as_array)
-        .map(|keys| keys.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|keys| keys.iter().filter_map(Value::as_str).collect::<Vec<_>>());
     let record = match env.client.get_form_record(record_id).await {
         Ok(record) => record,
         Err(error) => return Ok(ToolOutcome::Complete(CallToolResult::error(error))),

@@ -25,6 +25,7 @@ use super::registry::SessionRegistry;
 use crate::error::ApiError;
 
 pub(in crate::flow) const POLL_INTERVAL: Duration = Duration::from_millis(50);
+const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 const POLL_BATCH: i64 = 256;
 const FANOUT_CHANNEL: &str = "sylvode_flow_fanout";
 const LOCAL_DELIVERY_CAP: usize = 16_384;
@@ -304,22 +305,31 @@ pub fn spawn_listener(state: AppState, registry: &'static SessionRegistry) {
         };
         let mut authorization_watermarks = HashMap::<Uuid, i64>::new();
         loop {
-            match poll_after(db, cursor).await {
-                Ok(notices) => {
-                    cursor = relay_batch(registry, db, notices, cursor).await;
+            let active = registry.has_active_sessions();
+            if active {
+                match poll_after(db, cursor).await {
+                    Ok(notices) => {
+                        cursor = relay_batch(registry, db, notices, cursor).await;
+                    }
+                    Err(error) => tracing::warn!(%error, cursor, "flow fanout durable poll failed"),
                 }
-                Err(error) => tracing::warn!(%error, cursor, "flow fanout durable poll failed"),
+                poll_authorization(&state, registry, &mut authorization_watermarks).await;
+            } else if let Ok(latest) = newest_notice_id(db).await {
+                // No local WebSocket sessions are open; advance the cursor without fetching or
+                // relaying old notice rows, and back off polling so idle instances do not burn
+                // 20 QPS against small connection pools.
+                cursor = cursor.max(latest);
             }
-            poll_authorization(&state, registry, &mut authorization_watermarks).await;
             // LISTEN is a wake-up. Order stays `ORDER BY id` on the durable table. A dropped
             // listener does not move this cursor; polling continues and the listener reconnects.
             // Slow consumers are accounted for inside `SessionHandle::deliver` and never advance
             // this cursor past a notice `relay` failed to reconstruct.
+            let sleep_for = if active { POLL_INTERVAL } else { IDLE_POLL_INTERVAL };
             let notified = wake.notified();
             tokio::pin!(notified);
             tokio::select! {
                 () = notified => {}
-                () = tokio::time::sleep(POLL_INTERVAL) => {}
+                () = tokio::time::sleep(sleep_for) => {}
             }
         }
     });

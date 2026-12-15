@@ -271,8 +271,7 @@ fn validate_protocol(raw: &str) -> Result<&'static str, ApiError> {
 fn extract_email_domain(email: &str) -> String {
     email
         .rsplit_once('@')
-        .map(|(_, d)| d.trim().to_ascii_lowercase())
-        .unwrap_or_default()
+        .map_or_default(|(_, d)| d.trim().to_ascii_lowercase())
 }
 
 fn check_email_allowed_domain(email: &str, allowed_domains: &[String]) -> Result<(), ApiError> {
@@ -1302,8 +1301,7 @@ pub fn verify_saml_response(
     }
     let status_codes = statuses
         .first()
-        .map(|s| s.direct_children_named("StatusCode", Some(SAMLP_NS)))
-        .unwrap_or_default();
+        .map_or_default(|s| s.direct_children_named("StatusCode", Some(SAMLP_NS)));
     let status_val = status_codes
         .first()
         .and_then(|sc| sc.attr("Value"))
@@ -1357,7 +1355,7 @@ pub fn verify_saml_response(
             "SAML Signature must contain exactly one SignatureValue".to_string(),
         ));
     }
-    let signature_value = sig_values.first().map(|el| el.text_content()).unwrap_or_default();
+    let signature_value = sig_values.first().map_or_default(|el| el.text_content());
 
     // CanonicalizationMethod (if present must be xml-exc-c14n#).
     let c14n_methods = signed_info.direct_children_named("CanonicalizationMethod", Some(XMLDSIG_NS));
@@ -1459,7 +1457,7 @@ pub fn verify_saml_response(
         .first()
         .and_then(|el| el.attr("Algorithm"))
         .ok_or_else(|| ApiError::Unauthorized("SAML DigestMethod missing Algorithm".to_string()))?;
-    let digest_value = digest_values.first().map(|el| el.text_content()).unwrap_or_default();
+    let digest_value = digest_values.first().map_or_default(|el| el.text_content());
 
     // Verify enveloped digest over the canonicalized signed element (with direct Signature omitted)
     // and verify the XML-DSig signature over canonicalized SignedInfo.
@@ -1494,7 +1492,7 @@ pub fn verify_saml_response(
             "SAML Assertion must contain exactly one Issuer".to_string(),
         ));
     }
-    let actual_issuer = issuers.first().map(|el| el.text_content()).unwrap_or_default();
+    let actual_issuer = issuers.first().map_or_default(|el| el.text_content());
     if actual_issuer.trim() != expected_issuer {
         return Err(ApiError::Unauthorized("SAML Issuer mismatch".to_string()));
     }
@@ -2701,7 +2699,7 @@ pub async fn start_sso_login(
         return Ok(refused);
     }
 
-    let req = req.map(|Json(r)| r).unwrap_or_default();
+    let req = req.map_or_default(|Json(r)| r);
     let redirect_to = validate_redirect_to(req.redirect_to.as_deref())?;
 
     let provider = SsoProviderRow::find_by_statement(Statement::from_sql_and_values(

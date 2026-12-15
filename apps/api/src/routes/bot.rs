@@ -246,8 +246,7 @@ pub async fn list_bots(
         let perms: Vec<String> = b
             .permissions
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
-            .unwrap_or_default();
+            .map_or_default(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect());
         response.push(BotResponse {
             id: b.id,
             workspace_id: b.workspace_id,

@@ -377,8 +377,7 @@ pub fn session_rows(config: &Config, key: &str) -> Vec<Component> {
         .filter(|cli| {
             state.as_ref().is_some_and(|state| {
                 crate::runner::tmux::Slot::project(key, cli)
-                    .ok()
-                    .is_some_and(|name| state.read_session_record(&name).is_some())
+                    .is_ok_and(|name| state.read_session_record(&name).is_some())
             })
         })
         .collect();

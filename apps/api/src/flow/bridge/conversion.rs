@@ -277,8 +277,7 @@ async fn write_conversion(
     }
     let warnings = schema
         .as_ref()
-        .map(|schema| conversion_warnings(schema, &preview.mapping))
-        .unwrap_or_default();
+        .map_or_default(|schema| conversion_warnings(schema, &preview.mapping));
     if conversion_fault(preview.id, "before_target_create") {
         return Err(ApiError::internal());
     }

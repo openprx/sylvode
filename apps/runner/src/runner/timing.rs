@@ -36,7 +36,7 @@ pub struct DeliveryTimes {
 /// the payload and the status, reason code, channel and queue position of the answer are read; the
 /// answer's free text and everything else in the payload are not.
 pub fn delivery_answered(payload: &Value, answer: Option<&Value>, times: &DeliveryTimes) {
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(clip).unwrap_or_default();
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map_or_default(clip);
     let (status, reason_code, channel, position) = answer.map_or_else(
         || ("unavailable".to_string(), String::new(), String::new(), -1),
         |answer| {

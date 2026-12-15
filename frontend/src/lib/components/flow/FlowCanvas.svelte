@@ -312,14 +312,21 @@
 		adapter?.selectPosition(pos);
 	}
 
+	let lastHeadingsKey = '';
 	function refreshPageTools(): void {
-		headings = outlineTree(adapter?.headings() ?? []);
+		const nextHeadings = outlineTree(adapter?.headings() ?? []);
+		const nextKey = nextHeadings.map((h) => `${h.pos}:${h.level}:${h.text}`).join('\n');
+		if (nextKey !== lastHeadingsKey) {
+			lastHeadingsKey = nextKey;
+			headings = nextHeadings;
+		}
 		if (!headings.length && outlineOpen) {
 			closeOutline();
 			if (outlinePanel?.contains(document.activeElement))
 				findButton?.focus({ preventScroll: true });
 		}
-		emptyPage = adapter?.isEmptyPage() ?? false;
+		const nextEmpty = adapter?.isEmptyPage() ?? false;
+		if (nextEmpty !== emptyPage) emptyPage = nextEmpty;
 		if (findOpen) found = adapter?.refreshFind() ?? { current: 0, total: 0 };
 	}
 
@@ -433,7 +440,7 @@
 	let canvas: HTMLDivElement | undefined = $state();
 	let lastHoverElement: HTMLElement | null = null;
 	let hoverRafId: number | null = null;
-	let toolsRafId: number | null = null;
+	let toolsTimer: ReturnType<typeof setTimeout> | null = null;
 	let handleRafId: number | null = null;
 
 	function cancelFrame(id: number | null): null {
@@ -442,15 +449,15 @@
 	}
 
 	function scheduleRefreshPageTools(): void {
-		if (typeof requestAnimationFrame !== 'function') {
+		if (findOpen || typeof setTimeout !== 'function') {
 			refreshPageTools();
 			return;
 		}
-		if (toolsRafId !== null) return;
-		toolsRafId = requestAnimationFrame(() => {
-			toolsRafId = null;
+		if (toolsTimer !== null) clearTimeout(toolsTimer);
+		toolsTimer = setTimeout(() => {
+			toolsTimer = null;
 			refreshPageTools();
-		});
+		}, 180);
 	}
 
 	function scheduleSelectedBlockHandle(): void {
@@ -588,7 +595,20 @@
 				slashMenu = state;
 			},
 			onSelectionChange: () => {
-				selection = adapter?.selectionInfo() ?? null;
+				const next = adapter?.selectionInfo() ?? null;
+				// Avoid triggering Svelte state churn on collapsed-caret keystrokes unless the
+				// non-empty toolbar visibility or active mark set actually changed.
+				if (
+					!(
+						selection?.empty &&
+						next?.empty &&
+						selection.linkHref === next.linkHref &&
+						selection.marks.length === next.marks.length &&
+						selection.marks.every((m, i) => m === next.marks[i])
+					)
+				) {
+					selection = next;
+				}
 				if (host?.contains(document.activeElement)) scheduleSelectedBlockHandle();
 			},
 			onDocumentChange: scheduleRefreshPageTools,
@@ -658,7 +678,10 @@
 			scrollOwner?.removeEventListener('scroll', onScroll);
 			window.removeEventListener('scroll', onScroll, { capture: true });
 			hoverRafId = cancelFrame(hoverRafId);
-			toolsRafId = cancelFrame(toolsRafId);
+			if (toolsTimer !== null) {
+				clearTimeout(toolsTimer);
+				toolsTimer = null;
+			}
 			handleRafId = cancelFrame(handleRafId);
 			editorHost?.removeEventListener('focusin', showSelectedBlockHandle);
 			unsubscribe?.();
@@ -678,7 +701,10 @@
 
 	onDestroy(() => {
 		hoverRafId = cancelFrame(hoverRafId);
-		toolsRafId = cancelFrame(toolsRafId);
+		if (toolsTimer !== null) {
+			clearTimeout(toolsTimer);
+			toolsTimer = null;
+		}
 		handleRafId = cancelFrame(handleRafId);
 		cancelPointerDrag();
 		const saved = adapter?.getSelection();
@@ -873,7 +899,14 @@
 	function showSelectedBlockHandle(): void {
 		if (pointerDrag || blockMenu || addTarget || readOnly) return;
 		const block = adapter?.selectedBlockElement();
-		if (block) showBlockHandle(block.pos, block.element, block.element.getBoundingClientRect().top);
+		if (!block) return;
+		// Skip synchronous layout measurement when the caret stays inside the same block that
+		// already has a positioned handle (e.g. consecutive keystrokes in one paragraph).
+		const blockId = block.element.dataset.blockId ?? null;
+		if (hoverHandle && blockId && blockId === hoverBlockId && hoverHandle.pos === block.pos) {
+			return;
+		}
+		showBlockHandle(block.pos, block.element, block.element.getBoundingClientRect().top);
 	}
 
 	function onHostMouseMove(event: MouseEvent): void {

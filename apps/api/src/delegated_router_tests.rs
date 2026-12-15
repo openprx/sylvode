@@ -573,15 +573,12 @@ async fn send_to(
 }
 
 fn ids(reply: &Reply, key: &str) -> BTreeSet<Uuid> {
-    reply.json()["data"][key]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item["id"].as_str().and_then(|id| Uuid::parse_str(id).ok()))
-                .collect()
-        })
-        .unwrap_or_default()
+    reply.json()["data"][key].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| item["id"].as_str().and_then(|id| Uuid::parse_str(id).ok()))
+            .collect()
+    })
 }
 
 fn assert_ok(reply: &Reply, context: &str) {

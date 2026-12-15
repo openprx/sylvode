@@ -925,12 +925,11 @@ async fn audit_rejection(
 async fn path_params(parts: &mut Parts) -> Vec<(String, String)> {
     RawPathParams::from_request_parts(parts, &())
         .await
-        .map(|raw| {
+        .map_or_default(|raw| {
             raw.iter()
                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Refuses a request before its handler and leaves a best-effort log row: the request is refused

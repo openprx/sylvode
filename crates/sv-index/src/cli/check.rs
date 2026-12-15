@@ -275,15 +275,13 @@ fn verify_packages(
     cap: usize,
     report: &mut Report,
 ) {
-    let selected: BTreeSet<(&str, &str)> = changes
-        .map(|c| {
-            c.new_versions
-                .iter()
-                .chain(&c.url_changes)
-                .map(|(p, v)| (p.as_str(), v.as_str()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let selected: BTreeSet<(&str, &str)> = changes.map_or_default(|c| {
+        c.new_versions
+            .iter()
+            .chain(&c.url_changes)
+            .map(|(p, v)| (p.as_str(), v.as_str()))
+            .collect()
+    });
     let mut attempted = 0usize;
     let mut over_cap = 0usize;
     for plugin in &loaded.plugins {

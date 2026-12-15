@@ -383,8 +383,36 @@ pub async fn get_flow_v2_navigator(
             Some(1000),
         ));
     }
-    for (fallback_index, row) in rows.into_iter().enumerate() {
-        match scope::object_view(&state.db,row.id,actor).await{Ok(view)=>nodes.push(json!({"object_id":view.field("id"),"parent_id":view.field("parent_id"),"position":crate::flow::scope_move::position_for(&positions,row.id,fallback_index)?,"title":view.field("title"),"type":view.field("object_type"),"appearance":view.field("appearance")})),Err(err)if err.kind()==crate::error::ApiErrorKind::NotFound=>{},Err(err)=>return Err(err)}
+    let row_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    if let Some(summaries) = scope::navigator_nodes_batch(&state.db, scope_id, &row_ids, actor).await? {
+        let index_by_id: std::collections::HashMap<Uuid, usize> =
+            row_ids.iter().enumerate().map(|(idx, &id)| (id, idx)).collect();
+        for summary in summaries {
+            let fallback_index = index_by_id.get(&summary.id).copied().unwrap_or(0);
+            nodes.push(json!({
+                "object_id": summary.id,
+                "parent_id": summary.parent_id,
+                "position": crate::flow::scope_move::position_for(&positions, summary.id, fallback_index)?,
+                "title": summary.title,
+                "type": summary.object_type,
+                "appearance": summary.appearance,
+            }));
+        }
+    } else {
+        for (fallback_index, row) in rows.into_iter().enumerate() {
+            match scope::object_view(&state.db, row.id, actor).await {
+                Ok(view) => nodes.push(json!({
+                    "object_id": view.field("id"),
+                    "parent_id": view.field("parent_id"),
+                    "position": crate::flow::scope_move::position_for(&positions, row.id, fallback_index)?,
+                    "title": view.field("title"),
+                    "type": view.field("object_type"),
+                    "appearance": view.field("appearance"),
+                })),
+                Err(err) if err.kind() == crate::error::ApiErrorKind::NotFound => {}
+                Err(err) => return Err(err),
+            }
+        }
     }
     if let Some(destination) = scope::bound_workspace(&state.db, scope_id).await? {
         let mounts=state.db.query_all(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT m.id,m.source_object_id,o.scope_id FROM flow_mounts m JOIN flow_objects o ON o.id=m.source_object_id WHERE m.destination_workspace_id=$1 AND m.destination_project_id IS NOT DISTINCT FROM $2 ORDER BY m.created_at,m.id LIMIT 1000",vec![destination.into(),params.project_id.into()])).await?;

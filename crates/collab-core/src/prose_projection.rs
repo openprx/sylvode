@@ -112,7 +112,7 @@ fn project_blocks(
             block.id.into(),
             SemanticNode {
                 parent: block.parent.map(Into::into),
-                order_key: format!("{index:08}"),
+                order_key: crate::engine::zero_padded_order_key(index),
                 kind: NodeKind::Block,
                 text: block.text,
                 properties,

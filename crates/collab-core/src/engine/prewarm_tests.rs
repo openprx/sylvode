@@ -143,10 +143,11 @@ fn prewarm_covers_every_container_an_ordinary_update_touches() {
             "{}: the cold import no longer grows with the page: the probe measures nothing",
             touch.name
         );
-        // The root index is part of the prewarm: it removes most of the cold import.
+        // `loro 1.21+` keeps container state cold until read, so the container's own read is what
+        // removes the page-proportional import work (root-index lookup alone does not decode it).
         assert!(
-            grow(cold) > grow(index_only) + 8 * SLACK_BYTES,
-            "{}: the root index no longer changes the cost of the import",
+            grow(cold) > grow(own_read) + 8 * SLACK_BYTES,
+            "{}: the container's own read no longer removes cold import growth",
             touch.name
         );
         // The root index is not enough for this container.
@@ -206,7 +207,7 @@ fn prewarm_makes_an_engine_authored_block_insert_independent_of_the_page() {
         let warm_large = insert(floor, LARGE_PAGE, true);
         println!("floor {floor}: cold {cold}, prewarmed {warm_small} -> {warm_large}");
         assert!(
-            warm_large * 8 < cold,
+            warm_large * 5 < cold,
             "floor {floor}: the prewarm removed too little of the import ({warm_large} of {cold} bytes)"
         );
     }

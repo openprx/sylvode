@@ -113,12 +113,12 @@ where
 {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self {
+    fn from_request_parts(parts: &mut Parts, _state: &S) -> impl Future<Output = Result<Self, Self::Rejection>> {
+        std::future::ready(Ok(Self {
             claims: parts.extensions.get::<JwtClaims>().cloned(),
             bot: parts.extensions.get::<BotAuthContext>().cloned(),
             bot_access: parts.extensions.get::<BotAccess>().copied(),
-        })
+        }))
     }
 }
 
@@ -148,9 +148,7 @@ pub async fn uploads_access_middleware(
     req: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
-    let query = Query::<UploadAccessQuery>::try_from_uri(req.uri())
-        .map(|Query(query)| query)
-        .unwrap_or_default();
+    let query = Query::<UploadAccessQuery>::try_from_uri(req.uri()).map_or_default(|Query(query)| query);
     let (Some(expires), Some(signature)) = (query.expires, query.signature.as_deref()) else {
         return bot_or_user_auth_middleware(State(state), req, next).await;
     };

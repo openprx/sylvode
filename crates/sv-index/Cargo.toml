@@ -2,6 +2,7 @@
 name = "sv-index"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "Sylvode public plugin index: schemas, strict and lenient validation, limits, image header checks"

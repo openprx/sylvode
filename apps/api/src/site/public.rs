@@ -93,13 +93,13 @@ async fn manifest_body(tx: &DatabaseTransaction, caller: &Caller) -> Result<Valu
         let Ok(read) = discovery_read(caller, &binding) else {
             continue;
         };
-        let visitor_read = read
-            .map(|read| effective_read(read, &binding.fields, &binding.form.title_template, &BTreeSet::new()))
-            .unwrap_or_default();
+        let visitor_read = read.map_or_default(|read| {
+            effective_read(read, &binding.fields, &binding.form.title_template, &BTreeSet::new())
+        });
         let operator_block = match operator {
             Some(operator) => {
                 let access = records::read_access(tx, caller, &binding).await.ok().flatten();
-                let read = access.map(|access| access.read).unwrap_or_default();
+                let read = access.map_or_default(|access| access.read);
                 let update = records::operator_excluded(tx, &binding, operator)
                     .await
                     .map_or_else(|_| Vec::new(), |excluded| records::update_fields(&binding, &excluded));
@@ -279,7 +279,7 @@ pub async fn fields(
                     target,
                 )
                 .await?;
-                entry.insert(scope.map(|s| s.binding_keys).unwrap_or_default())
+                entry.insert(scope.map_or_default(|s| s.binding_keys))
             }
         };
         item.insert("target_bindings".to_owned(), json!(keys));
@@ -472,8 +472,7 @@ pub async fn submit_record(
     let operator_role = caller
         .operator
         .as_ref()
-        .map(|operator| operator.workspace_role.clone())
-        .unwrap_or_default();
+        .map_or_default(|operator| operator.workspace_role.clone());
     // An operator submits under their own form policy too: `record.create` is required.
     if caller.operator.is_some()
         && !crate::forms::permissions::form_action_allowed(&state, binding.form.id, &operator_role, "record.create")

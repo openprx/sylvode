@@ -101,8 +101,7 @@ mod tests {
         let plugin = document(Some(Exposure::PLUGIN)).unwrap_or_default();
         let plugin_ids: Vec<&str> = plugin["capabilities"]
             .as_array()
-            .map(|list| list.iter().filter_map(|c| c["id"].as_str()).collect())
-            .unwrap_or_default();
+            .map_or_default(|list| list.iter().filter_map(|c| c["id"].as_str()).collect());
         assert_eq!(plugin_ids.len(), 132, "{plugin_ids:?}");
         assert_ne!(all["version"], plugin["version"]);
         assert!(

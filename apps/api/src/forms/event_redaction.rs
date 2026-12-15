@@ -194,8 +194,7 @@ pub fn delivery_parts(event_type: &str, payload: &Value, metadata: &Value, sourc
     let changed_fields: Vec<Value> = metadata
         .get("changed_fields")
         .and_then(Value::as_array)
-        .map(|keys| keys.iter().filter(|key| key.is_string()).cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|keys| keys.iter().filter(|key| key.is_string()).cloned().collect());
     let mut delivered = Map::new();
     delivered.insert(
         "form_id".to_string(),
@@ -207,16 +206,13 @@ pub fn delivery_parts(event_type: &str, payload: &Value, metadata: &Value, sourc
     );
     delivered.insert("record_id".to_string(), record_id.cloned().unwrap_or(Value::Null));
     delivered.insert("changed_fields".to_string(), Value::Array(changed_fields));
-    let safe_source: Map<String, Value> = source
-        .as_object()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|(key, _)| SAFE_EVENT_SOURCE_KEYS.contains(&key.as_str()))
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let safe_source: Map<String, Value> = source.as_object().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|(key, _)| SAFE_EVENT_SOURCE_KEYS.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    });
     Some((Value::Object(delivered), Value::Object(safe_source)))
 }
 

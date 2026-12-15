@@ -398,8 +398,7 @@ fn identity(key: &str, element: &Value) -> Option<String> {
             let title = props
                 .and_then(|props| props.get("title"))
                 .or_else(|| props.and_then(|props| props.get("label")))
-                .map(Value::to_string)
-                .unwrap_or_default();
+                .map_or_default(Value::to_string);
             Some(format!("{kind}|{title}"))
         }
         _ => None,
