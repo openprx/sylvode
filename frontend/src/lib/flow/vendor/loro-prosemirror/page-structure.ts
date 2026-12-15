@@ -1,9 +1,22 @@
 /** SV patch: Tree order references immutable physical block containers. No container reparenting. */
 import { LoroMap, LoroList, type LoroTreeNode, type LoroDoc, type ContainerID } from 'loro-crdt';
 import type { LoroDocType, LoroNodeMapping, LoroNode, LoroChildrenListType } from './lib';
+export type StructureEntry = { block: LoroNode; tree: LoroTreeNode; depth: number };
 const contexts = new WeakMap<LoroNodeMapping, LoroDocType>();
-export function attachStructureContext(mapping: LoroNodeMapping, doc: LoroDocType): void {
+const precomputedEntries = new WeakMap<LoroNodeMapping, StructureEntry[]>();
+export function attachStructureContext(
+	mapping: LoroNodeMapping,
+	doc: LoroDocType,
+	entries?: StructureEntry[] | null
+): void {
 	contexts.set(mapping, doc);
+	if (entries) precomputedEntries.set(mapping, entries);
+	else precomputedEntries.delete(mapping);
+}
+export function takePrecomputedEntries(mapping: LoroNodeMapping): StructureEntry[] | null {
+	const entries = precomputedEntries.get(mapping) ?? null;
+	if (entries) precomputedEntries.delete(mapping);
+	return entries;
 }
 export function hasPageStructure(doc: LoroDocType): boolean {
 	return (
@@ -11,11 +24,9 @@ export function hasPageStructure(doc: LoroDocType): boolean {
 		(doc as LoroDoc).getMap('flow_editor_structure_meta').get('version') === 1
 	);
 }
-export function structureEntries(
-	doc: LoroDocType
-): { block: LoroNode; tree: LoroTreeNode; depth: number }[] {
+export function structureEntries(doc: LoroDocType): StructureEntry[] {
 	const tree = (doc as LoroDoc).getTree('flow_editor_structure');
-	const result: { block: LoroNode; tree: LoroTreeNode; depth: number }[] = [];
+	const result: StructureEntry[] = [];
 	const seen = new Set<string>();
 	const walk = (nodes: LoroTreeNode[], depth: number) => {
 		if (nodes.length && depth > 7) throw new Error('Page hierarchy exceeds supported depth');
@@ -43,14 +54,18 @@ export function logicalRootChildren(doc: LoroDocType): LoroNode[] {
 /** Only the root writer uses this mutable logical list. Tree changes are committed after diffing. */
 export function structuredWriter(
 	doc: LoroDocType,
-	requiresModel5 = false
+	requiresModel5 = false,
+	initialEntries?: StructureEntry[] | null
 ): {
 	list: LoroChildrenListType;
 	finish: (depths: number[]) => void;
 	beforeUserWrites: () => void;
 } {
 	const physical = doc.getMap('doc').get('children') as LoroList;
-	const entries = logicalRootChildren(doc);
+	const snapshot = initialEntries ?? structureEntries(doc);
+	const entries = snapshot.map((entry) => entry.block);
+	const initialDepths = snapshot.map((entry) => entry.depth);
+	let listMutated = false;
 	const tree = (doc as LoroDoc).getTree('flow_editor_structure');
 	const meta = (doc as LoroDoc).getMap('flow_editor_structure_meta');
 	let needsFloor = requiresModel5 && meta.get('model') !== 'rich_page_v5';
@@ -80,18 +95,32 @@ export function structuredWriter(
 		},
 		toArray: () => entries.slice(),
 		delete: (index: number, count: number) => {
+			if (count > 0) listMutated = true;
 			entries.splice(index, count);
 		},
 		insertContainer: (index: number, container: LoroMap) => {
+			listMutated = true;
 			const attached = physical.insertContainer(physical.length, container) as LoroNode;
 			entries.splice(index, 0, attached);
 			return attached;
 		}
 	} as unknown as LoroChildrenListType;
 	const finish = (depths: number[]) => {
+		// Fast path: plain typing or inline formatting inside existing blocks does not add, delete,
+		// reorder, or re-indent any block, so the placement tree is already exact.
+		if (!listMutated && depths.length === initialDepths.length) {
+			let depthsUnchanged = true;
+			for (let i = 0; i < depths.length; i += 1) {
+				if ((depths[i] ?? 0) !== initialDepths[i]) {
+					depthsUnchanged = false;
+					break;
+				}
+			}
+			if (depthsUnchanged) return;
+		}
 		// Undo recreates a placement with the same body CID and a new TreeID. Historical
 		// tombstones must never shadow that unique active placement on the next edit.
-		const existing = new Map(structureEntries(doc).map((entry) => [entry.block.id, entry.tree]));
+		const existing = new Map(snapshot.map((entry) => [entry.block.id, entry.tree]));
 		const stack: LoroTreeNode[] = [];
 		const siblingCounts = new Map<string, number>();
 		const keep = new Set<string>();

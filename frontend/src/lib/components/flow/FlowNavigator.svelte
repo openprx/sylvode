@@ -295,6 +295,13 @@
 
 	const tree = $derived.by((): TreeNode[] => {
 		void orderVersion;
+		// Snapshot the Loro `order` map once per tree rebuild instead of crossing the WASM boundary
+		// O(M log M) times inside `siblings.sort(...)`.
+		const orderSnapshot = navEntry ? getNamedMap(navEntry.doc, 'order').getShallowValue() : null;
+		const orderKey = (id: string): string => {
+			const value = orderSnapshot?.[id];
+			return typeof value === 'string' ? value : '';
+		};
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local scratch collection, not reactive state
 		const byParent = new Map<string | null, FlowObjectView[]>();
 		for (const object of objects) {
@@ -306,7 +313,7 @@
 		for (const siblings of byParent.values()) {
 			siblings.sort(
 				(a, b) =>
-					orderOf(a.id).localeCompare(orderOf(b.id)) || a.created_at.localeCompare(b.created_at)
+					orderKey(a.id).localeCompare(orderKey(b.id)) || a.created_at.localeCompare(b.created_at)
 			);
 		}
 		function build(parentId: string | null, depth: number): TreeNode[] {

@@ -5,7 +5,8 @@ import {
 	structuredRoot,
 	structureEntries,
 	structuredWriter,
-	hasPageStructure
+	hasPageStructure,
+	takePrecomputedEntries
 } from './page-structure';
 import { simpleDiff } from 'lib0/diff';
 import { equalityDeep } from 'lib0/function';
@@ -89,8 +90,9 @@ export function updateLoroToPmState(
 	const needsFloor =
 		requires5 &&
 		(doc as LoroDoc).getMap('flow_editor_structure_meta').get('model') !== 'rich_page_v5';
-	const protectStorage = indexed && (node.childCount > structureEntries(doc).length || needsFloor);
-	attachStructureContext(mapping, doc);
+	const initialEntries = indexed ? structureEntries(doc) : null;
+	const protectStorage = indexed && (node.childCount > initialEntries!.length || needsFloor);
+	attachStructureContext(mapping, doc, initialEntries);
 	atomicEditorWrite(
 		doc,
 		() => {
@@ -240,19 +242,14 @@ export function createLoroText(
 export function updateLoroText(obj: LoroText, nodes: Node[], mapping: LoroNodeMapping) {
 	mapping.set(obj.id, nodes);
 
-	const str = obj.toString();
-	const attrs: { [key: string]: Attrs | null } = {};
-	for (const delta of obj.toDelta()) {
-		for (const key of Object.keys(delta.attributes ?? {})) {
-			attrs[key] = null;
-		}
-	}
-
 	const content = nodes.map((p) => ({
 		insert: p.text!,
-		attributes: Object.assign({}, attrs, nodeMarksToAttributes(p.marks))
+		attributes: nodeMarksToAttributes(p.marks)
 	}));
-	const { insert, remove, index } = simpleDiff(str, content.map((c) => c.insert).join(''));
+	const { insert, remove, index } = simpleDiff(
+		obj.toString(),
+		content.map((c) => c.insert).join('')
+	);
 	if (remove > 0) {
 		obj.delete(index, remove);
 	}
@@ -260,12 +257,74 @@ export function updateLoroText(obj: LoroText, nodes: Node[], mapping: LoroNodeMa
 		obj.insert(index, insert);
 	}
 
-	obj.applyDelta(
-		content.map((c) => ({
-			retain: c.insert.length,
-			attributes: c.attributes
-		}))
-	);
+	// Only apply marks over ranges where the LoroText still disagrees with ProseMirror (ported from
+	// upstream loro-prosemirror 0.4.4): avoids emitting redundant mark/unmark CRDT ops on every
+	// keystroke inside both plain and formatted paragraphs.
+	const styles = diffTextStyles(obj.toDelta(), content);
+	if (styles != null) {
+		obj.applyDelta(styles);
+	}
+}
+
+function diffTextStyles(
+	current: Delta<string>[],
+	content: { insert: string; attributes: { [key: string]: Attrs } }[]
+): Delta<string>[] | null {
+	const styles: Delta<string>[] = [];
+	let i = 0;
+	let iUsed = 0;
+	let j = 0;
+	let jUsed = 0;
+	while (i < current.length && j < content.length) {
+		const currentRun = current[i];
+		const contentRun = content[j];
+		if (currentRun.insert == null) {
+			i += 1;
+			continue;
+		}
+
+		const length = Math.min(currentRun.insert.length - iUsed, contentRun.insert.length - jUsed);
+		if (length > 0) {
+			const patch = attributesPatch(currentRun.attributes ?? {}, contentRun.attributes);
+			styles.push(patch != null ? { retain: length, attributes: patch } : { retain: length });
+		}
+
+		iUsed += length;
+		if (iUsed === currentRun.insert.length) {
+			i += 1;
+			iUsed = 0;
+		}
+		jUsed += length;
+		if (jUsed === contentRun.insert.length) {
+			j += 1;
+			jUsed = 0;
+		}
+	}
+
+	while (styles.length > 0 && styles[styles.length - 1].attributes == null) {
+		styles.pop();
+	}
+	return styles.length > 0 ? styles : null;
+}
+
+function attributesPatch(
+	current: { [key: string]: Value | Attrs },
+	wanted: { [key: string]: Attrs }
+): { [key: string]: Attrs | null } | null {
+	let patch: { [key: string]: Attrs | null } | null = null;
+	for (const [key, attrs] of Object.entries(wanted)) {
+		if (!equalityDeep(current[key], attrs)) {
+			patch = patch ?? {};
+			patch[key] = attrs;
+		}
+	}
+	for (const key of Object.keys(current)) {
+		if (!(key in wanted) && current[key] != null) {
+			patch = patch ?? {};
+			patch[key] = null;
+		}
+	}
+	return patch;
 }
 
 function nodeMarksToAttributes(marks: readonly Mark[]): {
@@ -530,7 +589,8 @@ export function updateLoroMapChildren(obj: LoroNode, node: Node, mapping: LoroNo
 				structureDoc,
 				node.content.content.some((child) =>
 					['image', 'attachment', 'childPage'].includes(child.type.name)
-				)
+				),
+				takePrecomputedEntries(mapping)
 			)
 		: null;
 	const loroChildren = writer?.list ?? getLoroMapChildren(obj);
@@ -557,16 +617,23 @@ export function updateLoroMapChildren(obj: LoroNode, node: Node, mapping: LoroNo
 					.map((block) => block.id)
 			: []
 	);
+	const reservedOwner = new Map<ContainerID, Node | 'multiple'>();
+	if (writer) {
+		for (const child of nodeChildren) {
+			if (Array.isArray(child)) continue;
+			const id = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(child);
+			if (!id) continue;
+			const existing = reservedOwner.get(id);
+			if (existing === undefined) reservedOwner.set(id, child);
+			else if (existing !== child) reservedOwner.set(id, 'multiple');
+		}
+	}
 	const reservedForOther = (obj: unknown, candidate: Node | Node[]) => {
 		if (!writer || !(obj instanceof LoroMap) || Array.isArray(candidate)) return false;
 		const candidateId = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(candidate);
 		if (candidateId && candidateId !== obj.id && currentBlockIds.has(candidateId)) return true;
-		return nodeChildren.some(
-			(node) =>
-				node !== candidate &&
-				!Array.isArray(node) &&
-				WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(node) === obj.id
-		);
+		const owner = reservedOwner.get(obj.id);
+		return owner !== undefined && owner !== candidate;
 	};
 	const minLength = Math.min(nodeChildLength, loroChildLength);
 	let left = 0;

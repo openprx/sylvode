@@ -112,6 +112,10 @@ function loadEngineModules() {
 	return modulesPromise;
 }
 
+export function preloadEditorEngine(): void {
+	void loadEngineModules().catch(() => undefined);
+}
+
 /** Logical anchors resolve only through the explicit CRDT alias map. */
 export function resolveEditorBlockId(doc: LoroDocType, blockId: string): string {
 	const alias = (doc as import('loro-crdt').LoroDoc).getMap('flow_editor_aliases').get(blockId);
@@ -137,7 +141,10 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 	private remotePeers: ReadonlyArray<RemotePresence> = [];
 	private presenceKey: import('prosemirror-state').PluginKey | null = null;
 	private lastCursorKey = '';
+	private lastSlashKey = 'off';
 	private dismissedSlash = '';
+	private hostEl: HTMLElement | null = null;
+	private hostFocusOut: ((event: FocusEvent) => void) | null = null;
 	private destroyed = false;
 	private findQuery = '';
 	private findDoc: import('prosemirror-model').Node | undefined;
@@ -172,8 +179,10 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 	 * never a lock -- the block stays editable for everyone.
 	 */
 	setRemotePresence(peers: ReadonlyArray<RemotePresence>): void {
+		const hadPeers = this.remotePeers.length > 0;
 		this.remotePeers = peers;
 		if (!this.view || !this.presenceKey) return;
+		if (!hadPeers && peers.length === 0) return;
 		this.view.dispatch(this.view.state.tr.setMeta(this.presenceKey, { peers }));
 	}
 
@@ -431,15 +440,40 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 			});
 			return pmView.DecorationSet.create(state.doc, hidden);
 		};
+		const hasStructuralDiff = (
+			oldDoc: import('prosemirror-model').Node,
+			newDoc: import('prosemirror-model').Node
+		): boolean => {
+			if (oldDoc.childCount !== newDoc.childCount) return true;
+			for (let i = 0; i < oldDoc.childCount; i += 1) {
+				const a = oldDoc.child(i);
+				const b = newDoc.child(i);
+				if (a === b) continue;
+				if (
+					a.type !== b.type ||
+					a.attrs.indent !== b.attrs.indent ||
+					a.attrs.order !== b.attrs.order ||
+					a.attrs.collapsed !== b.attrs.collapsed
+				) {
+					return true;
+				}
+			}
+			return false;
+		};
+		let lastDecoDoc: import('prosemirror-model').Node | null = null;
 		return new pmState.Plugin({
 			key: writingKey,
 			state: {
-				init: (_config, state) => computeDecorations(state),
+				init: (_config, state) => {
+					lastDecoDoc = state.doc;
+					return computeDecorations(state);
+				},
 				apply: (tr, prev, oldState, newState) => {
 					const syncKey = this.mods?.loroPm.loroSyncPluginKey;
+					const syncMeta = syncKey ? tr.getMeta(syncKey) : undefined;
 					const syncChanged =
 						syncKey !== undefined &&
-						(Boolean(tr.getMeta(syncKey)) ||
+						(Boolean(syncMeta) ||
 							syncKey.getState(oldState)?.mapping !== syncKey.getState(newState)?.mapping);
 					if (!tr.docChanged && !syncChanged) return prev;
 					// LoroSyncPlugin mutates `mapping` in place on its appended `doc-changed`
@@ -448,7 +482,24 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 					if (syncChanged) {
 						this.reverseMappingDoc = null;
 						this.reverseMappingSource = null;
+						// When LoroSyncPlugin appends its `doc-changed` metadata transaction right
+						// after a plain text keystroke, `tr.docChanged` is false and `prev` was
+						// already mapped to `newState.doc` on the preceding input transaction.
+						if (
+							!tr.docChanged &&
+							lastDecoDoc !== null &&
+							!hasStructuralDiff(lastDecoDoc, newState.doc) &&
+							prev !== pmView.DecorationSet.empty
+						) {
+							lastDecoDoc = newState.doc;
+							return prev;
+						}
+					} else if (tr.docChanged && !hasStructuralDiff(oldState.doc, newState.doc)) {
+						// Plain text edit within existing blocks: map node decorations in O(steps)
+						// instead of rebuilding the entire document's DecorationSet twice per keystroke.
+						return prev.map(tr.mapping, newState.doc);
 					}
+					lastDecoDoc = newState.doc;
 					return computeDecorations(newState);
 				}
 			},
@@ -839,19 +890,30 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 				this.reportPresence(newState);
 			}
 		});
-		host.addEventListener('focusout', (event) => {
+		this.hostEl = host;
+		this.hostFocusOut = (event: FocusEvent) => {
 			const next = event.relatedTarget as HTMLElement | null;
 			if (!next?.closest?.('[data-flow-plain-paste-control]')) this.cancelPlainPaste(false);
 			if (this.view) this.reportPresence(this.view.state);
-		});
+		};
+		host.addEventListener('focusout', this.hostFocusOut);
 		await new Promise<void>((resolve) => setTimeout(resolve, 0));
+	}
+
+	private emitSlashMenu(state: SlashMenuState): void {
+		const key = state.active
+			? `on:${state.query}:${Math.round(state.coords?.left ?? 0)}:${Math.round(state.coords?.top ?? 0)}`
+			: 'off';
+		if (key === this.lastSlashKey) return;
+		this.lastSlashKey = key;
+		this.hooks.onSlashMenu?.(state);
 	}
 
 	private detectSlashMenu(state: import('prosemirror-state').EditorState): void {
 		if (!this.hooks.onSlashMenu || !this.view) return;
 		// Read-only: no slash menu, nothing can be inserted.
 		if (!this.editable) {
-			this.hooks.onSlashMenu({ active: false, query: '', coords: null });
+			this.emitSlashMenu({ active: false, query: '', coords: null });
 			return;
 		}
 		// IME guard (`contracts/ui-surface-v1.md` a11y/interaction baseline, task brief item 8):
@@ -864,20 +926,20 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 		if (this.view.composing) return;
 		const { $from } = state.selection;
 		if (!state.selection.empty || !$from.parent.isTextblock) {
-			this.hooks.onSlashMenu({ active: false, query: '', coords: null });
+			this.emitSlashMenu({ active: false, query: '', coords: null });
 			return;
 		}
 		const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '￼');
 		const match = /(?:^|\s)\/([^\s/]*)$/u.exec(textBefore);
 		if (match && `${$from.pos}:${textBefore}` !== this.dismissedSlash) {
 			const coords = this.view.coordsAtPos($from.pos);
-			this.hooks.onSlashMenu({
+			this.emitSlashMenu({
 				active: true,
 				query: match[1],
 				coords: { left: coords.left, top: coords.bottom }
 			});
 		} else {
-			this.hooks.onSlashMenu({ active: false, query: '', coords: null });
+			this.emitSlashMenu({ active: false, query: '', coords: null });
 		}
 	}
 
@@ -1648,14 +1710,16 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 	} | null {
 		if (!this.view) return null;
 		const { state } = this.view;
-		const coords = this.view.coordsAtPos(state.selection.from);
+		// Avoid forcing a synchronous browser layout (`coordsAtPos`) on collapsed carets:
+		// the floating format toolbar only displays when `!selection.empty`.
+		const coords = state.selection.empty ? null : this.view.coordsAtPos(state.selection.from);
 		return {
 			empty: state.selection.empty,
 			linkHref: state.selection.$from.marks().find((mark) => mark.type.name === 'link')?.attrs
 				.href as string | undefined,
 			marks: (state.storedMarks ?? state.selection.$from.marks()).map((m) => m.type.name),
-			left: coords.left,
-			top: coords.top
+			left: coords?.left ?? 0,
+			top: coords?.top ?? 0
 		};
 	}
 	focus(): void {
@@ -1678,6 +1742,11 @@ export class FlowEditorAdapter implements EditorAdapterContract {
 
 	async destroy(): Promise<void> {
 		this.destroyed = true;
+		if (this.hostEl && this.hostFocusOut) {
+			this.hostEl.removeEventListener('focusout', this.hostFocusOut);
+			this.hostFocusOut = null;
+			this.hostEl = null;
+		}
 		this.view?.destroy();
 		this.view = null;
 	}

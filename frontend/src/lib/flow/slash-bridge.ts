@@ -373,6 +373,7 @@ export interface PageTree {
 	roots(): PageTreeNode[];
 	createNode(parent?: undefined): PageTreeNode;
 	delete(target: never): void;
+	subscribe?(listener: () => void): () => void;
 }
 
 export interface PageDocument {
@@ -428,9 +429,11 @@ export class PageBlockTree {
 
 	subscribe(listener: (blocks: PageBlock[]) => void): () => void {
 		listener(this.blocks());
-		return this.doc.subscribe(() =>
-			editorObservation(this.doc, listener, () => listener(this.blocks()))
-		);
+		const tree = this.tree();
+		const notify = () => editorObservation(this.doc, listener, () => listener(this.blocks()));
+		return typeof tree.subscribe === 'function'
+			? tree.subscribe(notify)
+			: this.doc.subscribe(notify);
 	}
 
 	/** Appends a placeholder for `referenceId` unless one is already there (a replayed create
