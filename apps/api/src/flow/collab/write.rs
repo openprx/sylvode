@@ -2021,10 +2021,10 @@ pub(crate) async fn set_locked_phase_statement_budgets(
     let statement_timeout_ms = super::limits::document_lock_statement_timeout_ms(contended_document_count);
     let lock_timeout_ms = super::limits::document_lock_timeout_ms(contended_document_count);
     debug_assert!(lock_timeout_ms < statement_timeout_ms);
-    tx.execute_unprepared(&format!("SET LOCAL lock_timeout = '{lock_timeout_ms}ms'"))
-        .await?;
-    tx.execute_unprepared(&format!("SET LOCAL statement_timeout = '{statement_timeout_ms}ms'"))
-        .await?;
+    tx.execute_unprepared(&format!(
+        "SET LOCAL lock_timeout = '{lock_timeout_ms}ms'; SET LOCAL statement_timeout = '{statement_timeout_ms}ms'"
+    ))
+    .await?;
     Ok(())
 }
 

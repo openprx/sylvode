@@ -836,6 +836,11 @@ impl SessionRegistry {
     }
 
     #[must_use]
+    pub fn has_active_sessions(&self) -> bool {
+        !self.connections.lock().by_session.is_empty()
+    }
+
+    #[must_use]
     pub fn session_count(&self, document_id: Uuid) -> usize {
         self.sessions.lock().get(&document_id).map_or(0, HashMap::len)
     }

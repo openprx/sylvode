@@ -150,7 +150,12 @@ export class IndexedDbOutboxStore implements OutboxStore {
 		return rows.sort(byOrder);
 	}
 
+	private nextOrderWatermark: number | null = null;
+
 	async put(entry: OutboxEntry): Promise<void> {
+		if (this.nextOrderWatermark !== null && entry.order >= this.nextOrderWatermark) {
+			this.nextOrderWatermark = entry.order + 1;
+		}
 		const tx = this.db.transaction(OUTBOX_STORE, 'readwrite');
 		tx.objectStore(OUTBOX_STORE).put(entry);
 		await transactionDone(tx);
@@ -209,14 +214,22 @@ export class IndexedDbOutboxStore implements OutboxStore {
 	}
 
 	async nextOrder(): Promise<number> {
+		if (this.nextOrderWatermark !== null) {
+			const next = this.nextOrderWatermark;
+			this.nextOrderWatermark = next + 1;
+			return next;
+		}
 		const tx = this.db.transaction([OUTBOX_STORE, DRAFT_STORE], 'readonly');
 		const [outbox, drafts] = await Promise.all([
 			requestResult(tx.objectStore(OUTBOX_STORE).getAll() as IDBRequest<OutboxEntry[]>),
 			requestResult(tx.objectStore(DRAFT_STORE).getAll() as IDBRequest<RecoveryDraftEntry[]>)
 		]);
 		let max = 0;
-		for (const row of [...outbox, ...drafts]) max = Math.max(max, row.order);
-		return max + 1;
+		for (const row of outbox) if (row.order > max) max = row.order;
+		for (const row of drafts) if (row.order > max) max = row.order;
+		const next = max + 1;
+		this.nextOrderWatermark = next + 1;
+		return next;
 	}
 }
 

@@ -15,7 +15,7 @@ time.workspace = true
 clap.workspace = true
 collab-core = { path = "../../crates/collab-core" }
 # The offline history scanner checks the status of the initial import.
-loro = "=1.19.1"
+loro = "=1.21.1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 hmac = "0.12"
 hex = "0.4"

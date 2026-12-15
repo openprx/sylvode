@@ -7,7 +7,7 @@
       "dependencies": {
         "@marcbachmann/cel-js": "8.0.0",
         "lib0": "0.2.117",
-        "loro-crdt": "1.19.1",
+        "loro-crdt": "1.21.1",
         "loro-prosemirror": "0.4.4",
         "prosemirror-commands": "1.7.1",
         "prosemirror-keymap": "1.2.3",
@@ -385,7 +385,7 @@
 
     "lodash.merge": ["lodash.merge@4.6.2", "", {}, "sha512-0KpjqXRVvrYyCsX1swR/XTK0va6VQkQM6MNo7PqW77ByjAhoARA8EfrP1N4+KlKj8YS0ZUCtRT/YUuhyYDujIQ=="],
 
-    "loro-crdt": ["loro-crdt@1.19.1", "", {}, "sha512-i0CO94+fJEbmdsl2FrJQXmH/5MzvsTmzH8nrHK6BU0IZSZlbnFaWQ7nzZPKAGxUW3avTzxCVN8w1MJ6lrtIkmQ=="],
+    "loro-crdt": ["loro-crdt@1.21.1", "", {}, "sha512-KQ78OKgZ1JBXrmPTD5QuWowruvS14XeAcJ/I8WsQbG5sKB+PtHf3Qxi+CDbVar+5RduTAYO0dmOucaElOfnhgA=="],
 
     "loro-prosemirror": ["loro-prosemirror@0.4.4", "", { "dependencies": { "lib0": "^0.2.42", "prosemirror-model": "^1.18.1", "prosemirror-state": "^1.4.1", "prosemirror-view": "^1.28.0" }, "peerDependencies": { "loro-crdt": "^1.10.2" } }, "sha512-9Ttd3yHcb6Y+qxsqiS+fNMy9c9bNeimlLd7FShbVwRUBer8iosI9txWZlegzKnNjUUqIRyV15ybM6w3c2zS+Jg=="],
 

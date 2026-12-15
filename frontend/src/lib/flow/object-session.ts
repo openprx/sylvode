@@ -156,9 +156,15 @@ export const HANDSHAKE_FAILURE_LIMIT = 3;
 export const HANDSHAKE_RETRY_FLOOR_MS = 1_000;
 
 function toBase64(bytes: Uint8Array): string {
-	let binary = '';
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-	return btoa(binary);
+	const CHUNK = 0x8000;
+	if (bytes.length <= CHUNK) {
+		return btoa(String.fromCharCode(...bytes));
+	}
+	const parts: string[] = [];
+	for (let i = 0; i < bytes.length; i += CHUNK) {
+		parts.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)));
+	}
+	return btoa(parts.join(''));
 }
 
 function fromBase64(value: string): Uint8Array {

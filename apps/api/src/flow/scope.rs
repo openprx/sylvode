@@ -502,13 +502,114 @@ pub async fn object_view<C: ConnectionTrait>(db: &C, object: Uuid, user: Uuid) -
         *value.field_mut("semantic_content")? = super::collections::redacted_semantic_content();
     }
     // An explicitly shared object does not authorize any ancestor identity or metadata.
-    if get(db, proof.scope_id).await?.kind == "personal" && get(db, proof.scope_id).await?.owner_user_id != Some(user) {
+    let scope_row = get(db, proof.scope_id).await?;
+    if scope_row.kind == "personal" && scope_row.owner_user_id != Some(user) {
         value.as_object_mut().map(|v| v.remove("parent_id"));
     }
     if !proof_current(db, &proof).await? {
         return Err(super::policy::authorization_read_unstable());
     }
     Ok(value)
+}
+
+#[derive(Debug, FromQueryResult)]
+pub struct NavigatorNodeSummary {
+    pub id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub object_type: String,
+    pub appearance: Value,
+    pub title: String,
+}
+
+/// Batch-authorizes and loads lightweight navigator summaries without reading `state` JSONB.
+///
+/// Replaces per-node `object_view` calls on in-scope descendants with `O(1)` SQL queries.
+/// Returns `Ok(None)` for non-owner shared personal scopes, letting the caller fall back to the
+/// per-object view path that handles cross-workspace mount audiences and ancestor hiding.
+pub async fn navigator_nodes_batch<C: ConnectionTrait>(
+    db: &C,
+    scope_id: Uuid,
+    object_ids: &[Uuid],
+    user: Uuid,
+) -> Result<Option<Vec<NavigatorNodeSummary>>, ApiError> {
+    if object_ids.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let scope_row = get(db, scope_id).await?;
+    let checked = revision(db, scope_id).await?;
+
+    let visible_ids: Vec<Uuid> = if let Some(workspace) = bound_workspace(db, scope_id).await? {
+        #[derive(FromQueryResult)]
+        struct Principal {
+            role: Option<String>,
+            is_bot: bool,
+        }
+        let principal = Principal::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT (SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2) AS role, \
+             EXISTS(SELECT 1 FROM users WHERE id=$2 AND entity_type=$3) AS is_bot",
+            vec![
+                workspace.into(),
+                user.into(),
+                crate::services::bot_identity::BOT_ENTITY_TYPE.into(),
+            ],
+        ))
+        .one(db)
+        .await?;
+        let guest = || "__flow_guest".to_string();
+        let (role, kind) = match principal {
+            Some(Principal { is_bot: true, .. }) => (
+                crate::middleware::bot_auth::bot_token_role(db, user, workspace)
+                    .await?
+                    .unwrap_or_else(guest),
+                "bot",
+            ),
+            Some(Principal { role, .. }) => (role.unwrap_or_else(guest), "user"),
+            None => (guest(), "user"),
+        };
+        super::policy::require_flow_enabled_on(db, workspace).await?;
+        authz::effective_permissions(db, workspace, object_ids, kind, user, &role)
+            .await?
+            .into_iter()
+            .filter_map(|(id, level)| (level >= PermissionLevel::View).then_some(id))
+            .collect()
+    } else if scope_row.owner_user_id == Some(user) {
+        object_ids.to_vec()
+    } else {
+        return Ok(None);
+    };
+
+    if visible_ids.is_empty() {
+        if revision(db, scope_id).await? != checked {
+            return Err(super::policy::authorization_read_unstable());
+        }
+        return Ok(Some(Vec::new()));
+    }
+
+    let rows = NavigatorNodeSummary::find_by_statement(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "SELECT o.id, o.parent_id, o.object_type, o.appearance, p.title \
+           FROM flow_objects o \
+           JOIN flow_object_projections p ON p.object_id = o.id \
+          WHERE o.scope_id = $1 AND o.id = ANY($2)",
+        vec![scope_id.into(), visible_ids.into()],
+    ))
+    .all(db)
+    .await?;
+
+    if revision(db, scope_id).await? != checked {
+        return Err(super::policy::authorization_read_unstable());
+    }
+
+    let mut by_id: std::collections::HashMap<Uuid, NavigatorNodeSummary> =
+        rows.into_iter().map(|row| (row.id, row)).collect();
+    let mut ordered = Vec::with_capacity(by_id.len());
+    for id in object_ids {
+        if let Some(summary) = by_id.remove(id) {
+            ordered.push(summary);
+        }
+    }
+    Ok(Some(ordered))
 }
 async fn insert_object(
     tx: &DatabaseTransaction,

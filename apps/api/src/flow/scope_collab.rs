@@ -212,7 +212,6 @@ pub async fn consume(
             return Err(ApiError::policy_rejected("ticket authorization changed"));
         }
         scope::fence(&tx, &proof).await?;
-        super::scope_editor::require_admitted(db, row.object_id).await?;
         Ok(console_session_id)
     }
     .await;
@@ -225,6 +224,9 @@ pub async fn consume(
         }
     };
     tx.commit().await?;
+    // Run editor admission check after releasing the transaction connection so `consume` never
+    // holds two pool connections concurrently on small pools (the ticket is already spent above).
+    super::scope_editor::require_admitted(db, row.object_id).await?;
     Ok(TicketContext {
         user_id: row.user_id,
         console_session_id,

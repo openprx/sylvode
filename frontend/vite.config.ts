@@ -11,7 +11,7 @@ export default defineConfig(({ isSsrBuild }) => ({
 				pages: 'build',
 				assets: 'build',
 				fallback: 'index.html',
-				precompress: false,
+				precompress: true,
 				strict: true
 			}),
 			// Local stand-in for the `svelte-i18n` import used across the app. Kit marks

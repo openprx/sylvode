@@ -1,7 +1,7 @@
 //! Worker-owned v0.8 compaction scheduler. Hot collaboration never enters this module: it scans
 //! persisted document facts and invokes the same exact-head compaction service as admin surfaces.
 
-use api::flow::collab::{compaction, limits, snapshot};
+use api::flow::collab::{compaction, limits};
 use sea_orm::{DatabaseConnection, DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
@@ -11,6 +11,12 @@ const MAX_BATCH_SIZE: usize = 100;
 struct CandidateRow {
     document_id: Uuid,
     head_seq: i64,
+}
+
+#[derive(Debug, FromQueryResult)]
+struct UncompactedStats {
+    uncompacted_updates: i64,
+    uncompacted_bytes: i64,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +55,9 @@ async fn run_tick_with_thresholds(
         "SELECT cd.id AS document_id, cd.head_seq \
            FROM collab_documents cd \
           WHERE cd.head_seq > cd.compaction_boundary_seq \
-            AND (cd.head_seq - cd.snapshot_seq >= $1 OR \
+            AND (cd.head_seq - cd.compaction_boundary_seq >= $1 OR \
                  COALESCE((SELECT sum(octet_length(cu.bytes)) FROM collab_updates cu \
-                            WHERE cu.document_id = cd.id AND cu.seq > cd.snapshot_seq), 0) >= $2) \
+                            WHERE cu.document_id = cd.id AND cu.seq > cd.compaction_boundary_seq), 0) >= $2) \
           ORDER BY cd.updated_at ASC, cd.id ASC LIMIT $3",
         vec![
             tail_updates_soft_max.into(),
@@ -65,11 +71,22 @@ async fn run_tick_with_thresholds(
     let mut report = TickReport::default();
     for row in rows {
         report.examined += 1;
-        let Some(stats) = snapshot::read_tail_stats(db, row.document_id).await? else {
+        let Some(stats) = UncompactedStats::find_by_statement(Statement::from_sql_and_values(
+            DbBackend::Postgres,
+            "SELECT (cd.head_seq - cd.compaction_boundary_seq) AS uncompacted_updates, \
+                    COALESCE((SELECT sum(octet_length(cu.bytes))::bigint FROM collab_updates cu \
+                               WHERE cu.document_id = cd.id AND cu.seq > cd.compaction_boundary_seq), 0) AS uncompacted_bytes \
+               FROM collab_documents cd \
+              WHERE cd.id = $1",
+            vec![row.document_id.into()],
+        ))
+        .one(db)
+        .await?
+        else {
             report.failed += 1;
             continue;
         };
-        if stats.tail_updates < tail_updates_soft_max && stats.tail_bytes < tail_bytes_soft_max {
+        if stats.uncompacted_updates < tail_updates_soft_max && stats.uncompacted_bytes < tail_bytes_soft_max {
             continue;
         }
         match compaction::compact(db, row.document_id, row.head_seq, false).await {

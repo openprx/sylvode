@@ -312,27 +312,27 @@ fn assert_cut_off(label: &str, base: &[u8], limit: u64, slack: u64) {
 /// them: the work measure charges the page like an unmarked one, the guard stops its setup.
 #[test]
 fn r7_1_anchors_left_by_deleted_marked_text_are_cut_off_by_the_guard() {
-    let hostile = anchor_page(50, 1, 4_000, Anchors::DeletedMarked);
+    let hostile = anchor_page(50, 4, 4_000, Anchors::DeletedMarked);
     assert_eq!(
         items_and_budget(&hostile).0,
         items_and_budget(&flat_page_of(50)).0,
         "the measure sees no difference"
     );
-    assert_cut_off("anchors", &hostile, 2 * 1024 * 1024, 4 * 1024 * 1024);
+    assert_cut_off("anchors", &hostile, 8 * 1024 * 1024, 8 * 1024 * 1024);
 }
 
 /// Many marks of one key over one range (nested styles): one attribute in the delta.
 #[test]
 fn r7_1_nested_same_key_styles_are_cut_off_by_the_guard() {
-    let hostile = anchor_page(50, 8, 300, Anchors::NestedSameKey);
+    let hostile = anchor_page(50, 24, 300, Anchors::NestedSameKey);
     let (items, _) = items_and_budget(&hostile);
     let plain = items_and_budget(&flat_page_of(50)).0;
     assert!(
-        items - plain <= 16,
-        "the measure charges {} items for 8 x 300 nested marks",
+        items - plain <= 48,
+        "the measure charges {} items for 24 x 300 nested marks",
         items - plain
     );
-    assert_cut_off("nested", &hostile, 8 * 1024 * 1024, 4 * 1024 * 1024);
+    assert_cut_off("nested", &hostile, 4 * 1024 * 1024, 4 * 1024 * 1024);
 }
 
 /// Null-valued styles (`unmark`): the delta shows no attribute and the pieces are charged as bare, so
@@ -380,7 +380,7 @@ fn r7_1_many_hostile_texts_are_cut_off_long_before_their_total() {
 #[test]
 fn r7_1_a_fragmented_page_inside_its_budget_is_cut_off_by_the_guard() {
     let base = super::window_round6_tests::near_budget_fragmented_page();
-    assert_cut_off("fragmented", &base, 2 * 1024 * 1024, 16 * 1024 * 1024);
+    assert_cut_off("fragmented", &base, 2 * 1024 * 1024, 8 * 1024 * 1024);
 }
 
 /// A fired guard is an ordinary outcome: no facts, no error, and the window of the page is the full

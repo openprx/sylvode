@@ -1,9 +1,17 @@
 import { routeFailure } from '#lib/flow/route-failure.js';
 import { isConversionJobId } from '#lib/flow/conversion-job.js';
 import { flowApi } from '#lib/api/flow.js';
+import { loadLoro } from '#lib/flow/loro-loader.js';
+import { preloadEditorEngine } from '#lib/flow/editor-adapter.js';
 import type { LayoutLoad } from './$types';
 
 export const load: LayoutLoad = async ({ params }) => {
+	// Overlap WASM + ProseMirror module preloading with route API calls so navigating into
+	// Flow does not wait sequentially for object/home requests before starting WASM fetch.
+	if (typeof window !== 'undefined') {
+		void loadLoro().catch(() => undefined);
+		preloadEditorEngine();
+	}
 	// An object-centric link is authorized independently from personal provisioning. The caller's
 	// own home is navigation context only; a shared source never reveals its ancestors or siblings.
 	if (params.objectId) {

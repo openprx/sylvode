@@ -1730,7 +1730,7 @@ async fn handle_client_frame(
     state: &AppState,
     collab: &runtime::CollabRuntime,
     document_id: Uuid,
-    object_id: Uuid,
+    _object_id: Uuid,
     session_id: Uuid,
     actor_id: Uuid,
     origin_client_id: &str,
@@ -1846,16 +1846,7 @@ async fn handle_client_frame(
                         // A WebSocket session is authenticated by an `ADR-0007` ticket, which is issued
                         // to a JWT user; there is no bot path onto this socket.
                         actor_is_bot: false,
-                        workspace_id: if let Some(id) = fetch_object_workspace_id(state, object_id).await {
-                            id
-                        } else {
-                            send(
-                                socket,
-                                &rejected_frame(document_id, RejectedCode::NotFound, false, Some(update_id)),
-                            )
-                            .await;
-                            return;
-                        },
+                        workspace_id: consumed.workspace_id,
                         checked_epoch: authorization.checked_epoch,
                         expected_frontier: None,
                         // The WebSocket collab surface declaring itself, the same way
@@ -2193,23 +2184,6 @@ async fn handle_client_frame(
             .await;
         }
     }
-}
-
-async fn fetch_object_workspace_id(state: &AppState, object_id: Uuid) -> Option<Uuid> {
-    #[derive(FromQueryResult)]
-    struct Row {
-        workspace_id: Uuid,
-    }
-    Row::find_by_statement(Statement::from_sql_and_values(
-        DbBackend::Postgres,
-        "SELECT workspace_id FROM flow_objects WHERE id = $1",
-        vec![object_id.into()],
-    ))
-    .one(&state.db)
-    .await
-    .ok()
-    .flatten()
-    .map(|r| r.workspace_id)
 }
 
 /// The handshake step a frame is being read for. Only used to say, in the log, which step failed.

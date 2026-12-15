@@ -300,12 +300,46 @@ impl BaseFacts {
             marks,
             mark_items,
         };
+        let mut depths: HashMap<&NodeId, usize> = HashMap::with_capacity(snapshot.nodes.len());
+        let mut trail: Vec<&NodeId> = Vec::new();
         for (key, node) in &snapshot.nodes {
+            let depth = if let Some(&cached) = depths.get(key) {
+                cached
+            } else {
+                trail.clear();
+                let mut current = key;
+                let mut base_depth = 0_usize;
+                let mut steps = 0_usize;
+                while steps < snapshot.nodes.len() {
+                    if let Some(&cached) = depths.get(current) {
+                        base_depth = cached;
+                        break;
+                    }
+                    let Some(next) = snapshot.nodes.get(current).and_then(|n| n.parent.as_ref()) else {
+                        break;
+                    };
+                    if next == current || trail.contains(&next) {
+                        break;
+                    }
+                    trail.push(current);
+                    current = next;
+                    steps += 1;
+                }
+                let mut d = base_depth;
+                for &visited in trail.iter().rev() {
+                    d += 1;
+                    depths.insert(visited, d);
+                }
+                if trail.is_empty() {
+                    depths.insert(key, base_depth);
+                }
+                d
+            };
             let unit = UnitFact {
                 live: !node.deleted,
                 kind: node.kind,
                 chars: node.text.chars().count(),
-                depth: crate::limits::depth_of(snapshot, key),
+                depth,
             };
             let share = unit.contribution();
             facts.blocks += usize::try_from(share.blocks).unwrap_or(0);
