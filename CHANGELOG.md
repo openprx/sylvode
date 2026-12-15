@@ -10,6 +10,16 @@ name.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-15
+
+### Changed
+
+- **Upstream Loro `1.21.1` upgrade (closing `SV-14`).** Dropped the local `[patch.crates-io]` override for `loro*` after upstream merged tree cycle import validation (`loro-dev/loro#1417`) and upgraded both Rust `loro` and frontend `loro-crdt` to `1.21.1`, cutting the shipped `loro_wasm_bg.wasm` bundle by ~44% raw / ~40% gzipped and reducing large-document memory usage by up to 50%.
+- **Flow load & editing performance optimizations.**
+  - **Backend & Worker:** Replaced per-node `scope::object_view` N+1 queries on `GET /api/v2/flow/scopes/{scope_id}/navigator` with batched authorization and lightweight summaries; routed `load_head_engine` and `navigator_positions` through `WarmCache`; eliminated the double-connection pool hold in `scope_collab::consume` and per-frame `fetch_object_workspace_id` SQL; combined locked-phase `SET LOCAL` round trips; added idle backoff to `fanout` polling while keeping instant `PgListener` wakeups; fixed the worker compaction dead-zone after background snapshot advancement; enabled precompressed `.gz`/`.br` frontend assets (`precompress: true`) and nginx `gzip_static on`.
+  - **Frontend:** Replaced O(N²) `reservedForOther` block diffing with O(1) lookup, deduplicated `structureEntries(doc)` calls, skipped tree reconciliation and tombstone walks on plain-text typing, ported upstream `loro-prosemirror 0.4.4` `diffTextStyles`, gated `LoroUndoPlugin` WASM cursor allocation on `tr.docChanged`, memoized immutable block preflight validation, skipped `coordsAtPos` forced layout reflows on collapsed carets, eliminated double `DecorationSet` rebuilds and `focusout` listener leaks, scoped `PageBlockTree` subscriptions to the `tree` container, overlapped WASM/ProseMirror preloading with route API calls, deduplicated back-to-back `getObject` reads, cached IndexedDB `nextOrder` watermarks, and snapshotted navigator order maps once per sort.
+- **Runner (`agy` CLI) & Toolchain.** Included Homebrew `antigravity` in default `[runner.cli.agy] process_names`, added one-click `scripts/install-runner.sh`, upgraded `lettre` to `0.11.26`, and aligned the workspace to Rust `1.100.1`.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
