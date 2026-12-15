@@ -102,28 +102,72 @@ pub async fn navigator_positions(
     root: Uuid,
     expected_seq: i64,
 ) -> Result<std::collections::HashMap<Uuid, String>, ApiError> {
-    let document = Doc::find_by_statement(Statement::from_sql_and_values(
+    #[derive(FromQueryResult)]
+    struct NavDocHead {
+        id: Uuid,
+        head_seq: i64,
+        head_frontier: Vec<u8>,
+        format_version: String,
+    }
+    let document = NavDocHead::find_by_statement(Statement::from_sql_and_values(
         DbBackend::Postgres,
-        "SELECT id FROM collab_documents WHERE object_id=$1",
+        "SELECT id, head_seq, head_frontier, format_version FROM collab_documents WHERE object_id=$1",
         vec![root.into()],
     ))
     .one(db)
     .await?
     .ok_or_else(ApiError::internal)?;
-    let boot = bootstrap::load(db, document.id).await?;
-    if boot.head_seq != expected_seq {
+    if document.head_seq != expected_seq {
         return Err(ApiError::stale_frontier(
             "navigator changed during read",
-            Some(boot.head_seq),
+            Some(document.head_seq),
             None,
         ));
     }
-    let mut engine = LoroCollabEngine::load(&boot.snapshot).map_err(|e| super::command::map_collab_error(&e))?;
-    for update in &boot.tail_updates {
-        engine
-            .import_update(&update.bytes)
-            .map_err(|e| super::command::map_collab_error(&e))?;
-    }
+    let cache = &super::collab::runtime::runtime().cache;
+    let key = super::collab::cache::HeadKey {
+        head_seq: document.head_seq,
+        frontier: &document.head_frontier,
+        format_version: &document.format_version,
+    };
+    let engine = if let Ok(Some(cached)) = cache.fork_matching(document.id, &key) {
+        cached
+    } else {
+        let boot = bootstrap::load(db, document.id).await?;
+        if boot.head_seq != expected_seq {
+            return Err(ApiError::stale_frontier(
+                "navigator changed during read",
+                Some(boot.head_seq),
+                None,
+            ));
+        }
+        let mut loaded = LoroCollabEngine::load(&boot.snapshot).map_err(|e| super::command::map_collab_error(&e))?;
+        for update in &boot.tail_updates {
+            loaded
+                .import_update(&update.bytes)
+                .map_err(|e| super::command::map_collab_error(&e))?;
+        }
+        let decoded = boot
+            .snapshot
+            .len()
+            .saturating_add(boot.tail_updates.iter().map(|update| update.bytes.len()).sum());
+        if let Ok(cached) = loaded.fork() {
+            let base_bytes = boot
+                .tail_updates
+                .is_empty()
+                .then(|| std::sync::Arc::new(boot.snapshot.clone()));
+            cache.seed_with_base(
+                document.id,
+                cached,
+                boot.format_version,
+                boot.head_seq,
+                boot.head_frontier,
+                u64::try_from(decoded).unwrap_or(u64::MAX),
+                base_bytes,
+            );
+        }
+        loaded
+    };
     let identity = scope::identity(db, root).await?;
     let rows=Doc::find_by_statement(Statement::from_sql_and_values(DbBackend::Postgres,"SELECT id FROM flow_objects WHERE scope_id=$1 AND project_id IS NOT DISTINCT FROM $2 AND parent_id IS NOT NULL AND lifecycle_status='active' ORDER BY created_at,id LIMIT 1001",vec![identity.scope_id.into(),identity.project_id.into()])).all(db).await?;
     if u64::try_from(rows.len()).unwrap_or(u64::MAX) > super::collab::limits::AUTHORIZED_SCAN_ROWS_MAX {
