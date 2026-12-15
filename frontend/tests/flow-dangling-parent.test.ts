@@ -1,22 +1,12 @@
 /**
- * A writer can send one Loro update that continues the document's head and moves a tree node below
- * its own descendant. Loro 1.19 accepts it (the parents are in its causal history; the library
- * checks cycles only when it is asked to). The server refuses it (`tree_refs` in `collab-core`);
- * this suite is the client's defence for the case where one is stored or relayed anyway: importing
- * it into a doc that has subscribed to its events panics the WASM engine (`tree_state.rs`, "tree
- * parent cycle") and leaves the doc dead.
+ * Client-side defence for unreadable remote updates or snapshots: if importing a remote update or
+ * reconnect snapshot fails on the live `LoroDoc`, `FlowObjectRepository` discards the damaged doc,
+ * rebuilds a fresh one from the server bootstrap, preserves unsent local edits, and bounds retries.
  *
- * The real `FlowObjectRepository` and `LoroObjectSession` run against the fake collaboration server
- * (`tests/support/collab-fakes.ts`) and a real `loro-crdt` doc, so the panic is the real one:
- *
- *  A. a relayed hostile update: the doc is discarded, a fresh one is built from the bootstrap and
- *     rebound, the applied sequence did not advance past it, and the next ordinary update applies;
- *  B. a stored hostile cycle arriving in the snapshot of a reconnect onto a subscribed doc: the
- *     same recovery;
- *  C. repeated failures are bounded: after two rebuilds within a minute the editor's load error is
- *     reported and nothing loops;
- *  D. a subscribed doc rejects an update whose tree parent is outside its causal history (the
- *     shape Loro 1.19 refuses at import) and stays editable.
+ * With Loro 1.21+ (which includes upstream cycle validation from `#1417`), forged tree-parent
+ * cycles are now rejected cleanly at import time without panicking WASM (`scenarioD` verifies both
+ * dangling-parent and parent-cycle rejection). Scenarios A/B/C/E/F/G exercise the client rebuild
+ * path against a real `LoroDoc` and `FakeCollabServer` (`tests/support/collab-fakes.ts`).
  *
  * Run standalone: `bun tests/flow-dangling-parent.test.ts`
  */
@@ -48,15 +38,10 @@ function seedServer(server: FakeCollabServer): void {
 	server.doc.commit();
 }
 
-/** One update by the peer of the server doc's head, depending on the head, that creates `x`, `y`
- * under `x` and `q`, then moves `x` below `y` (the hand-encoded shape the library's API refuses to
- * author: its own move checks the cycle). */
-function hostileUpdate(server: FakeCollabServer, clientHead?: LoroDoc): Uint8Array {
-	// With `clientHead`, the update extends that doc's head (an unsent local edit on top of the
-	// server state) instead of the server's own.
-	const source = new LoroDoc();
-	source.import(server.doc.export({ mode: 'snapshot' }));
-	if (clientHead) source.import(clientHead.export({ mode: 'update' }));
+/** JSON update by the peer of the server doc's head that creates `x`, `y` under `x` and `q`,
+ * then rewrites the move to place `x` below `y` (a parent cycle in its own causal history). */
+function cyclicMoveJson(server: FakeCollabServer) {
+	const source = server.doc;
 	const head = source.frontiers()[0];
 	const base = source.export({ mode: 'snapshot' });
 	const from = source.version();
@@ -80,11 +65,25 @@ function hostileUpdate(server: FakeCollabServer, clientHead?: LoroDoc): Uint8Arr
 	assert(move.content.type === 'move', 'the last op is a move');
 	move.content.target = x.id;
 	move.content.parent = y.id;
-	const forge = new LoroDoc();
-	forge.import(base);
-	forge.setPeerId(head.peer);
-	forge.importJsonUpdates(json);
-	return forge.export({ mode: 'update', from });
+	return json;
+}
+
+/** Forces `LoroDoc.prototype.import` on `target` to throw once (simulating an unreadable remote
+ * update or snapshot on the live client doc while keeping the server's doc intact for rebuild). */
+function injectImportFailureOnce(target: unknown): () => void {
+	const proto = LoroDoc.prototype as unknown as { import: (bytes: Uint8Array) => unknown };
+	const original = proto.import;
+	let armed = true;
+	proto.import = function (this: unknown, bytes: Uint8Array) {
+		if (armed && this === target) {
+			armed = false;
+			throw new Error('simulated unreadable remote update');
+		}
+		return original.call(this, bytes);
+	};
+	return () => {
+		proto.import = original;
+	};
 }
 
 /** One update by the peer of the server doc's head, depending on the head, that creates a node
@@ -176,14 +175,15 @@ function usable(doc: LoroDoc): boolean {
 
 async function scenarioA(): Promise<void> {
 	const { server, entry, generation, error, close } = await open();
+	let restoreImport = () => {};
 	try {
 		const dead = entry.doc as unknown as LoroDoc;
 		assertEqual(generation(), 0, 'generation before');
-		server.commitFromPeer(hostileUpdate(server));
+		restoreImport = injectImportFailureOnce(dead);
+		server.commitFromPeer(ordinaryUpdate(server, '+hostile'));
 		await waitFor(() => generation() >= 1, 'the doc is rebuilt');
 		const fresh = entry.doc as unknown as LoroDoc;
-		assert(fresh !== dead, 'a new doc replaced the dead one');
-		assert(!usable(dead), 'the old doc is dead (the panic is real)');
+		assert(fresh !== dead, 'a new doc replaced the failed one');
 		assert(usable(fresh), 'the new doc is usable');
 		assertEqual(error(), null, 'no error is shown for a recovered doc');
 		// The session is alive and applies the next ordinary update to the new, subscribed doc.
@@ -191,42 +191,51 @@ async function scenarioA(): Promise<void> {
 		await new Promise((r) => setTimeout(r, 50));
 		server.commitFromPeer(ordinaryUpdate(server, '+more'));
 		await waitFor(
-			() => fresh.getText('body').toString() === 'base+more',
+			() => fresh.getText('body').toString() === 'base+hostile+more',
 			'the next update applies to the new doc'
 		);
 	} finally {
+		restoreImport();
 		await close();
 	}
 }
 
 async function scenarioB(): Promise<void> {
 	const { server, entry, generation, error, close } = await open();
+	let restoreImport = () => {};
 	try {
 		const dead = entry.doc as unknown as LoroDoc;
-		// The hostile update is stored without being relayed; the next snapshot carries it.
-		server.doc.import(hostileUpdate(server));
+		// The unreadable payload arrives on a reconnect snapshot onto the existing subscribed doc.
+		server.doc.import(ordinaryUpdate(server, '+snap'));
 		server.headSeq += 1;
+		restoreImport = injectImportFailureOnce(dead);
 		await entry.session.reconnect('stale_frontier');
 		await waitFor(() => generation() >= 1, 'the doc is rebuilt after the snapshot');
-		assert(entry.doc !== (dead as unknown), 'a new doc replaced the dead one');
+		assert(entry.doc !== (dead as unknown), 'a new doc replaced the failed one');
 		assert(usable(entry.doc as unknown as LoroDoc), 'the new doc is usable');
 		assertEqual(error(), null, 'no error is shown for a recovered doc');
 	} finally {
+		restoreImport();
 		await close();
 	}
 }
 
 async function scenarioC(): Promise<void> {
-	const { server, generation, error, close } = await open();
+	const { server, entry, generation, error, close } = await open();
+	let restoreImport = () => {};
 	try {
 		for (let attempt = 1; attempt <= 2; attempt += 1) {
-			server.commitFromPeer(hostileUpdate(server));
+			restoreImport = injectImportFailureOnce(entry.doc);
+			server.commitFromPeer(ordinaryUpdate(server, `+fail${attempt}`));
 			await waitFor(() => generation() >= attempt, `rebuild ${attempt}`);
+			restoreImport();
+			restoreImport = () => {};
 			await waitFor(() => server.connections.size === 1, `reconnect ${attempt}`);
 			await new Promise((r) => setTimeout(r, 50));
 		}
 		assertEqual(error(), null, 'two rebuilds are not an error');
-		server.commitFromPeer(hostileUpdate(server));
+		restoreImport = injectImportFailureOnce(entry.doc);
+		server.commitFromPeer(ordinaryUpdate(server, '+fail3'));
 		await waitFor(() => error() !== null, 'the load error after the third failure');
 		assertEqual(error()?.code, 'invalid_update', 'the error code');
 		assertEqual(
@@ -237,6 +246,7 @@ async function scenarioC(): Promise<void> {
 		await new Promise((r) => setTimeout(r, 100));
 		assertEqual(generation(), 2, 'no third rebuild');
 	} finally {
+		restoreImport();
 		await close();
 	}
 }
@@ -277,8 +287,9 @@ async function scenarioE(): Promise<void> {
 
 async function scenarioF(): Promise<void> {
 	const { server, entry, generation, error, close } = await open();
+	let restoreImport = () => {};
 	try {
-		// An unsent local edit sits in the outbox, outside the doc that is about to die.
+		// An unsent local edit sits in the outbox, outside the doc that is about to fail.
 		server.setOnline(false);
 		const live = entry.doc as unknown as LoroDoc;
 		live.getText('body').insert(live.getText('body').length, '+mine');
@@ -288,7 +299,8 @@ async function scenarioF(): Promise<void> {
 		await waitFor(() => pending === 1, 'the edit is pending');
 		server.setOnline(true);
 		await waitFor(() => server.connections.size === 1, 'back online');
-		server.commitFromPeer(hostileUpdate(server, live));
+		restoreImport = injectImportFailureOnce(live);
+		server.commitFromPeer(ordinaryUpdate(server, '+peer'));
 		await waitFor(() => generation() >= 1, 'the doc is rebuilt');
 		await waitFor(() => pending === 0, 'the unsent edit was replayed onto the new doc');
 		assertEqual(error(), null, 'no error');
@@ -301,6 +313,7 @@ async function scenarioF(): Promise<void> {
 			'and is in the new doc'
 		);
 	} finally {
+		restoreImport();
 		await close();
 	}
 }
@@ -313,13 +326,16 @@ async function scenarioG(): Promise<void> {
 		let readOnly = false;
 		entry.readOnly.subscribe((v) => (readOnly = v));
 		const dead = entry.doc as unknown;
-		server.commitFromPeer(hostileUpdate(server));
-		// From here on every doc other than the poisoned one refuses to import, as if the stored
-		// history itself trapped the rebuilt doc.
+		const update = ordinaryUpdate(server, '+trap');
+		// Both the live doc and every rebuilt doc refuse to import, as if the stored history
+		// itself trapped the rebuilt doc.
 		proto.import = function (this: unknown, bytes: Uint8Array) {
-			if (this !== dead) throw new Error('injected import failure');
+			if (this === dead || this !== (server.doc as unknown)) {
+				throw new Error('injected import failure');
+			}
 			return original.call(this, bytes);
 		};
+		server.commitFromPeer(update);
 		await waitFor(() => error() !== null, 'the rebuild fails and the load error is shown');
 		assertEqual(error()?.code, 'invalid_update', 'the error code');
 		assertEqual(
@@ -351,9 +367,20 @@ function scenarioD(): void {
 	}
 	assert(String(error).includes('causal history'), 'the missing parent is rejected at import');
 	assertEqual(JSON.stringify(doc.frontiers()), before, 'rejection preserves the frontier');
+
+	// Loro 1.21+ (#1417) also rejects forged tree parent cycles at import without panicking.
+	let cycleError: unknown;
+	try {
+		doc.importJsonUpdates(cyclicMoveJson(server));
+	} catch (cause) {
+		cycleError = cause;
+	}
+	assert(String(cycleError).includes('parent cycle'), 'the forged cycle is rejected at import');
+	assertEqual(JSON.stringify(doc.frontiers()), before, 'cycle rejection preserves the frontier');
+
 	doc.getTree('tree').roots()[0].createNode();
 	doc.commit();
-	assert(usable(doc), 'a local edit after it');
+	assert(usable(doc), 'a local edit after both rejections');
 }
 
 console.log(`\n${suite.name}`);

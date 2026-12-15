@@ -26,7 +26,7 @@ authors = ["g1e2x87"]
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
-version = "0.6.0"
+version = "0.6.1"
 repository = "https://github.com/openprx/sylvode"
 
 [workspace.dependencies]
