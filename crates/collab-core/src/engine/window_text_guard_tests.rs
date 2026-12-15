@@ -362,7 +362,7 @@ fn more_deleted_marked_anchors(base: &[u8], peer: u64, count: usize) -> Vec<u8> 
 /// The review's page: one text whose hidden style anchors cost more than the per-text allocation
 /// budget (`TEXT_ALLOCATION_LIMIT_BYTES` = 48 MiB) on `loro 1.21+`, while staying far inside every
 /// page-level work budget.
-fn one_text_over_budget() -> Vec<u8> {
+pub fn one_text_over_budget() -> Vec<u8> {
     anchor_page(50, 1, 30_000, Anchors::DeletedMarked)
 }
 
