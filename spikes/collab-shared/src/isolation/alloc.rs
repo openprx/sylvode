@@ -109,7 +109,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
         unsafe { System.dealloc(ptr, layout) };
         let freed = layout.size() as u64;
         ACTIVE_BYTES
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |active| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |active| {
                 Some(active.saturating_sub(freed))
             })
             .ok();
