@@ -895,25 +895,20 @@ mod test_injection {
         match *workload {
             Workload::CpuBurnMicros(micros) => {
                 burn_cpu_micros_in_window(micros);
-                engine
             }
             Workload::WallSleepMillis(millis) => {
                 std::thread::sleep(Duration::from_millis(millis));
-                engine
             }
             Workload::DecisionThenBurn(code, micros) => {
                 tell_host(code);
                 burn_cpu_micros_in_window(micros);
-                engine
             }
             Workload::BurnThenPostWindowBurn(inside, _) => {
                 burn_cpu_micros_in_window(inside);
-                engine
             }
             Workload::DecisionThenSleep(code, millis) => {
                 tell_host(code);
                 std::thread::sleep(Duration::from_millis(millis));
-                engine
             }
             Workload::AllocBytes(bytes) => {
                 // A single allocation request of exactly `bytes`: `Vec::<u8>::with_capacity`
@@ -931,9 +926,9 @@ mod test_injection {
                     buffer.push(0);
                 }
                 drop(buffer);
-                engine
             }
         }
+        engine
     }
 }
 
