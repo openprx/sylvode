@@ -346,10 +346,24 @@ fn loaded(base: &[u8]) -> LoroCollabEngine {
     engine
 }
 
-/// The review's page: one text whose nested same-key marks cost more than a window ever admitted,
-/// on a page that is far inside every page-level budget.
+fn more_deleted_marked_anchors(base: &[u8], peer: u64, count: usize) -> Vec<u8> {
+    super::hand_encoded::raw_edit(base, peer, |raw| {
+        super::window_round6_tests::configure_styles(raw, &["k".to_owned()]);
+        let text = first_text(raw, 0);
+        for _ in 0..count {
+            let end = text.len_unicode();
+            text.insert(end, "z").unwrap();
+            text.mark(end..end + 1, "k", false).unwrap();
+            text.delete(end, 1).unwrap();
+        }
+    })
+}
+
+/// The review's page: one text whose hidden style anchors cost more than the per-text allocation
+/// budget (`TEXT_ALLOCATION_LIMIT_BYTES` = 48 MiB) on `loro 1.21+`, while staying far inside every
+/// page-level work budget.
 fn one_text_over_budget() -> Vec<u8> {
-    anchor_page(50, 1, 1_800, Anchors::NestedSameKey)
+    anchor_page(50, 1, 30_000, Anchors::DeletedMarked)
 }
 
 /// A text that alone costs the setup more than a window's ceiling yields no facts, whatever the rest
@@ -407,7 +421,7 @@ fn r8_1_the_allocation_budget_separates_honest_texts_from_nested_styles() {
     }
     let (_, nested) = text_cost(&one_text_over_budget());
     assert!(nested > TEXT_ALLOCATION_LIMIT_BYTES, "{nested}");
-    let (_, under) = text_cost(&anchor_page(50, 1, 800, Anchors::NestedSameKey));
+    let (_, under) = text_cost(&anchor_page(50, 1, 10_000, Anchors::DeletedMarked));
     assert!(under < TEXT_ALLOCATION_LIMIT_BYTES, "{under}");
 }
 
@@ -603,9 +617,9 @@ fn r8_4_the_cpu_budget_setting_is_taken_inside_its_range_and_defaults_outside_it
 /// guard fired).
 #[test]
 fn r8_1_a_text_grown_through_accepted_windows_is_removed_from_the_facts_and_the_full_window_pays_its_decode() {
-    const PER_WINDOW: usize = 50;
-    let mut base = anchor_page(10, 1, 100, Anchors::NestedSameKey);
-    let mut marks = 100;
+    const PER_WINDOW: usize = 2_000;
+    let mut base = anchor_page(10, 1, 4_000, Anchors::DeletedMarked);
+    let mut anchors = 4_000;
     let mut windows = 0_u64;
     loop {
         let mut engine = loaded(&base);
@@ -614,19 +628,19 @@ fn r8_1_a_text_grown_through_accepted_windows_is_removed_from_the_facts_and_the_
             assert_eq!(setup.guard, Some(Fired::Text));
             break;
         };
-        let update = more_nested_marks(&base, 49_100 + windows, marks, PER_WINDOW);
+        let update = more_deleted_marked_anchors(&base, 49_100 + windows, PER_WINDOW);
         let accepted = crate::window_check::run_window(&mut engine, Some(&facts), &update, &mut |_| {})
             .expect("every window of the growth is accepted");
         assert!(accepted.report.is_some(), "and decided incrementally");
         base = engine.export_snapshot().unwrap();
-        marks += PER_WINDOW;
+        anchors += PER_WINDOW;
         windows += 1;
-        assert!(windows < 200, "the guard never removed the facts, {marks} marks");
+        assert!(windows < 40, "the guard never removed the facts, {anchors} anchors");
     }
-    println!("{windows} accepted windows of {PER_WINDOW} marks, the guard fired at {marks} marks");
-    assert!(marks > 800 && marks < 1_800, "{marks}");
+    println!("{windows} accepted windows of {PER_WINDOW} anchors, the guard fired at {anchors} anchors");
+    assert!((20_000..=34_000).contains(&anchors), "{anchors}");
     // The next write, as the worker runs it after a fired guard: a fresh load, no facts.
-    let update = more_nested_marks(&base, 49_999, marks, 2);
+    let update = more_deleted_marked_anchors(&base, 49_999, 2);
     let mut fresh = loaded(&base);
     let before = requested_bytes();
     let accepted = crate::window_check::run_window(&mut fresh, None, &update, &mut |_| {}).expect("accepted");
@@ -744,11 +758,11 @@ fn the_fixed_rate_meter_holds_the_text_budget_without_a_clock() {
 /// and a block the update did not touch are not.
 #[test]
 fn r9_1_the_candidates_touched_texts_are_measured_against_the_per_text_budget() {
-    // A text well under both budgets, then one update with enough marks to take it over the allocation
-    // budget (500 marks cost 5 MiB, 1,600 cost 56 MiB).
-    let base = anchor_page(10, 1, 500, Anchors::NestedSameKey);
+    // A text just under the 48 MiB allocation budget (~47.5 MiB), then one update under the 64 KiB
+    // wire limit with enough deleted-marked anchors to take it over 48 MiB (~52.8 MiB on loro 1.21+).
+    let base = anchor_page(10, 1, 27_000, Anchors::DeletedMarked);
     let (mut engine, facts) = decoded_page(&base);
-    let update = more_nested_marks(&base, 49_300, 500, 1_100);
+    let update = more_deleted_marked_anchors(&base, 49_300, 3_000);
     let accepted = crate::window_check::run_window(&mut engine, Some(&facts), &update, &mut |_| {}).expect("accepted");
     assert!(accepted.report.is_some(), "decided incrementally");
     assert_eq!(accepted.touched_blocks.len(), 1, "{:?}", accepted.touched_blocks);
