@@ -98,16 +98,25 @@ const DEPTH_BUCKETS: usize = 5;
 /// as `ApiError::Internal` — a red run whose stated cause would be wrong.
 fn require_isolated_apply_worker() {
     let exe = std::env::current_exe().expect("test executable path resolves");
-    let candidate = exe
-        .parent()
-        .and_then(std::path::Path::parent)
-        .map(|dir| dir.join("collab-isolated-apply-worker"))
-        .expect("test executable has a grandparent directory");
+    let dir = exe.parent().expect("test executable has a parent directory");
+    let mut candidates = Vec::new();
+    if let Some(grandparent) = dir.parent() {
+        candidates.push(grandparent.join("collab-isolated-apply-worker"));
+    }
+    if dir.file_name().is_some_and(|name| name == "out")
+        && let Some(profile_dir) = dir
+            .parent()
+            .and_then(std::path::Path::parent)
+            .and_then(std::path::Path::parent)
+            .filter(|build_dir| build_dir.file_name().is_some_and(|name| name == "build"))
+            .and_then(std::path::Path::parent)
+    {
+        candidates.push(profile_dir.join("collab-isolated-apply-worker"));
+    }
     assert!(
-        candidate.is_file(),
-        "collab-isolated-apply-worker is not at {}. Every accept_update below would fail as \
-         ApiError::Internal and this run would report the wrong cause.",
-        candidate.display()
+        candidates.iter().any(|path| path.is_file()),
+        "collab-isolated-apply-worker was not found at any expected profile location ({candidates:?}). \
+         Every accept_update below would fail as ApiError::Internal and this run would report the wrong cause."
     );
 }
 

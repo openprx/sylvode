@@ -1348,13 +1348,10 @@ const listObjectsInFlight = new Map<
 	string,
 	{ epoch: number; promise: Promise<ApiResult<FlowObjectListResponse>> }
 >();
-const OBJECT_READ_TTL_MS = 1_500;
-const objectReadCache = new Map<string, { result: ApiResult<FlowObjectView>; expiresAt: number }>();
 const objectReadInflight = new Map<string, Promise<ApiResult<FlowObjectView>>>();
 
 /** Clears cached `listObjects` responses and in-flight entries (for one scope or all scopes). */
 export function clearFlowListObjectsCache(scopeId?: string): void {
-	objectReadCache.clear();
 	if (!scopeId) {
 		listObjectsCache.clear();
 		listObjectsInFlight.clear();
@@ -1613,29 +1610,16 @@ export const flowApi = {
 		signal?: AbortSignal
 	): Promise<ApiResult<FlowObjectView>> {
 		const qs = buildQuery({ at_seq: query.at_seq, render: query.render });
-		// Coalesce identical back-to-back plain object reads issued by +layout.ts, FlowObjectPage,
-		// and FlowPageHeader during the same navigation (1.5 s TTL, epoch-scoped).
+		// Coalesce concurrent in-flight plain object reads issued together by +layout.ts,
+		// FlowObjectPage, and FlowPageHeader during the same navigation, without caching
+		// responses across sequential reads so stale-frontier retries always see fresh state.
 		if (!qs && !signal) {
 			const epoch = apiClient.getAuthSessionEpoch();
 			const cacheKey = `${epoch}:${objectId}`;
-			const cached = objectReadCache.get(cacheKey);
-			if (cached && cached.expiresAt > Date.now()) {
-				return Promise.resolve(cached.result);
-			}
 			const inflight = objectReadInflight.get(cacheKey);
 			if (inflight) return inflight;
 			const pending = apiClient
 				.request<FlowObjectView>('GET', `/api/v2/flow/objects/${objectId}`, undefined, true, {})
-				.then((result) => {
-					if (result.code === 0 && result.data) {
-						objectReadCache.set(cacheKey, { result, expiresAt: Date.now() + OBJECT_READ_TTL_MS });
-						if (objectReadCache.size > 128) {
-							const oldest = objectReadCache.keys().next().value;
-							if (oldest) objectReadCache.delete(oldest);
-						}
-					}
-					return result;
-				})
 				.finally(() => {
 					objectReadInflight.delete(cacheKey);
 				});
